@@ -25,6 +25,26 @@ Everything you need can be on the website: https://techtanic.github.io/duce/
 - CLI version available for automation
 - Advanced filters
 
+## Authentication (Cookie / Token Login)
+
+Udemy has disabled traditional email/password login in favor of passwordless authentication. DUCE supports two ways to sign in:
+
+### 1. Cookie / Token Login (Recommended)
+1. Sign in to `https://www.udemy.com` in your browser.
+2. Open DevTools (`F12`) -> **Application** -> **Cookies** -> `https://www.udemy.com`.
+3. Copy your **`access_token`** and **`client_id`** cookie values (both are required by Udemy for checkout).
+4. Paste them when prompted in the CLI or GUI — DUCE saves them to your local `duce-cli-settings.json` / `duce-gui-settings.json` (both gitignored) for future runs.
+
+You can also provide cookies in any of these formats:
+- Full HTTP `Cookie:` header string
+- Cookie-Editor / EditThisCookie JSON export
+- Path to a Netscape `cookies.txt` file
+- Environment variables (CLI): `UDEMY_COOKIES`, or `UDEMY_ACCESS_TOKEN` + `UDEMY_CLIENT_ID`
+
+### 2. Browser Cookies (`rookiepy`)
+- Works out of the box with **Firefox**.
+- **Windows Chrome / Edge v130+ Note**: Chromium's App-Bound Encryption blocks cookie decryption unless the app/terminal is run as **Administrator**. If you prefer not to run as Admin, use Firefox or Cookie / Token Login above.
+
 # Downloads
 
 <table>
