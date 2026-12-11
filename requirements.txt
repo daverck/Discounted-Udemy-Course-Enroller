@@ -1,6 +1,6 @@
 FreeSimpleGUI
 rookiepy
-cloudscraper
+curl_cffi
 beautifulsoup4
 requests
 rich

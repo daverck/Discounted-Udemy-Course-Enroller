@@ -171,7 +171,7 @@ class TestGetSessionInfo:
         client_session.headers = {}
 
         sessions = iter([mock_session, client_session])
-        monkeypatch.setattr(base.cloudscraper, "CloudScraper", lambda: next(sessions))
+        monkeypatch.setattr(base, "create_http_session", lambda: next(sessions))
         monkeypatch.setattr(u, "get_enrolled_courses", lambda **_: None)
 
         u.get_session_info()
@@ -191,7 +191,7 @@ class TestGetSessionInfo:
         bad_resp.json.side_effect = ValueError("No JSON")
         mock_session.get.return_value = bad_resp
 
-        monkeypatch.setattr(base.cloudscraper, "CloudScraper", lambda: mock_session)
+        monkeypatch.setattr(base, "create_http_session", lambda: mock_session)
 
         with pytest.raises(LoginException, match="HTTP 403"):
             u.get_session_info()
@@ -676,3 +676,11 @@ class TestRateLimitingAndSingleFetch:
         actual = u._sleep_with_jitter()
         assert 1.5 <= actual <= 2.5
         assert slept == [actual]
+
+    def test_create_http_session_returns_curl_cffi_session(self):
+        session = base.create_http_session()
+        try:
+            assert isinstance(session, base.curl_requests.Session)
+            assert session.impersonate == "chrome"
+        finally:
+            session.close()

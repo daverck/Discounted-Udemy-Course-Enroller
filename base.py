@@ -15,10 +15,10 @@ from html import unescape
 from typing import ClassVar
 from urllib.parse import parse_qs, unquote, urlparse, urlsplit, urlunparse
 
-import cloudscraper
 import requests
 import rookiepy
 from bs4 import BeautifulSoup as bs
+from curl_cffi import requests as curl_requests
 from loguru import logger
 from rich import print
 from rich.traceback import install as rich_traceback_install
@@ -79,6 +79,17 @@ class LoginException(Exception):
 
 class RateLimitException(Exception):
     """Raised when Udemy continues returning HTTP 429 after retries."""
+
+
+NETWORK_EXCEPTIONS = (
+    requests.exceptions.ConnectionError,
+    curl_requests.RequestsError,
+)
+
+
+def create_http_session() -> curl_requests.Session:
+    """Create a browser-impersonating HTTP session backed by curl_cffi."""
+    return curl_requests.Session(impersonate="chrome")
 
 
 
@@ -276,12 +287,14 @@ class Scraper:
         course = Course(title, link)
         target.append(course)
 
-    def fetch_page(self, url: str, headers: dict | None = None) -> requests.Response:
+    def fetch_page(self, url: str, headers: dict | None = None):
         for _ in range(3):
             try:
-                return requests.get(url, headers=headers, timeout=(30, 30))
-            except requests.exceptions.ConnectionError as e:
-                logger.error(f"Connection error occurred: {url} - {e!s}")
+                return curl_requests.get(
+                    url, headers=headers, impersonate="chrome", timeout=30
+                )
+            except NETWORK_EXCEPTIONS as e:
+                logger.error(f"Network error occurred: {url} - {e!s}")
                 time.sleep(3.5)
             except requests.exceptions.Timeout as e:
                 logger.error(f"Timeout error occurred: {url} - {e!s}")
@@ -995,7 +1008,7 @@ class Udemy:
         Sets Client Session, currency and name
         """
         logger.info("Getting session info")
-        s = cloudscraper.CloudScraper()
+        s = create_http_session()
         # headers = {
         #     "authorization": "Bearer " + self.cookie_dict["access_token"],
         #     "accept": "application/json, text/plain, */*",
@@ -1067,10 +1080,9 @@ class Udemy:
 
         self.currency: str = cart_data["user"]["credit"]["currency_code"]
 
-        s = cloudscraper.CloudScraper()
+        s = create_http_session()
         s.cookies.update(self.cookie_dict)
         s.headers.update(headers)
-        s.keep_alive = False
         self.client = s
         logger.info("Session info retrieved")
         self.get_enrolled_courses(force_refresh=force_refresh_enrolled)
@@ -1237,7 +1249,7 @@ class Udemy:
             r = self._udemy_request("GET", next_page)
             try:
                 r = r.json()
-            except requests.exceptions.JSONDecodeError as e:
+            except (ValueError, requests.exceptions.JSONDecodeError) as e:
                 logger.error(r.text)
                 raise Exception("JSON Decode Error in get_enrolled_courses") from e
             for course in r["results"]:
@@ -1336,7 +1348,7 @@ class Udemy:
                 break
             except RateLimitException:
                 raise
-            except requests.exceptions.ConnectionError:
+            except NETWORK_EXCEPTIONS:
                 r = None
                 continue
             except Exception as e:
@@ -1384,7 +1396,7 @@ class Udemy:
                 break
             except RateLimitException:
                 raise
-            except requests.exceptions.ConnectionError:
+            except NETWORK_EXCEPTIONS:
                 r = None
             except Exception as e:
                 logger.error(f"Error fetching course data: {e}")

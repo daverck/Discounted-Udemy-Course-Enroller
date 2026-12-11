@@ -25,6 +25,7 @@ jobs:
         run: |
           # Build GUI
           pyinstaller -y -F -w -i "extra/DUCE-LOGO.ico" --clean --name "DUCE-GUI-windows" `
+          --collect-all curl_cffi `
           --add-data "base.py;." `
           --add-data "default-duce-gui-settings.json;." `
           --add-data "README.md;." `
@@ -33,6 +34,7 @@ jobs:
 
           # Build CLI
           pyinstaller -y -F -c -i "extra/DUCE-LOGO.ico" --clean --name "DUCE-CLI-windows" `
+          --collect-all curl_cffi `
           --add-data "base.py;." `
           --add-data "default-duce-cli-settings.json;." `
           --add-data "README.md;." `
