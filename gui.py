@@ -31,6 +31,13 @@ sg.set_options(
 )
 
 
+def apply_pointer_cursors(window: sg.Window):
+    """Apply a hand pointer cursor to all buttons and checkboxes in a finalized window."""
+    for elem in window.element_list():
+        if isinstance(elem, (sg.Button, sg.Checkbox)):
+            elem.set_cursor("hand2")
+
+
 def update_enrolled_courses():
     while True:
         logger.debug(f"Enrolled courses count: {len(udemy.enrolled_courses)}")
@@ -260,6 +267,7 @@ if login_error:
     ]
 
     login_window = sg.Window(login_title, login_layout, finalize=True)
+    apply_pointer_cursors(login_window)
     login_window.bring_to_front()
     logger.info("Login window opened")
     while True:
@@ -362,6 +370,7 @@ if login_error:
 
 toggle_btn_style = dict(
     button_color=("#FFFFFF", "#2E3B4E"),
+    mouseover_colors=("#FFFFFF", "#3E516B"),
     border_width=1,
     font=("Helvetica", 8),
     pad=((2, 4), (0, 6)),
@@ -787,6 +796,7 @@ main_window = sg.Window(
     main_lo,
     finalize=True,
 )
+apply_pointer_cursors(main_window)
 main_window.bring_to_front()
 logger.info("Main window opened")
 threading.Thread(target=update_enrolled_courses, daemon=True).start()
