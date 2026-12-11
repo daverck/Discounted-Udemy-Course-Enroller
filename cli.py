@@ -241,16 +241,35 @@ if __name__ == "__main__":
                 elif env_cookies and not tried_env_cookies:
                     login_method = "Environment Cookies"
                     tried_env_cookies = True
-                    udemy.set_cookies(Udemy.parse_cookies_input(env_cookies))
+                    parsed_env = Udemy.parse_cookies_input(env_cookies)
+                    if (
+                        "client_id" not in parsed_env
+                        and os.environ.get("UDEMY_CLIENT_ID")
+                    ):
+                        parsed_env["client_id"] = os.environ["UDEMY_CLIENT_ID"].strip()
+                    udemy.set_cookies(parsed_env)
                 elif saved_cookies:
                     login_method = "Saved Cookies"
+                    if (
+                        "access_token" in saved_cookies
+                        and not saved_cookies.get("client_id")
+                    ):
+                        console.print(
+                            "[yellow]Your saved cookies are missing 'client_id' (required by Udemy for checkout).[/yellow]"
+                        )
+                        cid = console.input(
+                            "[cyan]Paste your Udemy client_id cookie value (DevTools -> Application -> Cookies): [/cyan]"
+                        ).strip()
+                        if cid:
+                            saved_cookies = dict(saved_cookies)
+                            saved_cookies["client_id"] = cid
                     udemy.set_cookies(saved_cookies)
                 else:
                     console.print(
                         Panel(
                             "[yellow]Udemy no longer supports email/password login.[/yellow]\n"
                             "Sign in to [bold]https://www.udemy.com[/bold] in your browser, then:\n"
-                            "  • Paste your [bold cyan]access_token[/bold cyan] cookie value (DevTools -> Application -> Cookies)\n"
+                            "  • Paste your [bold cyan]access_token[/bold cyan] cookie (you'll also be asked for [bold cyan]client_id[/bold cyan], required for checkout)\n"
                             "  • Or paste a full [bold cyan]Cookie[/bold cyan] header, [bold cyan]Cookie-Editor JSON[/bold cyan], or path to [bold cyan]cookies.txt[/bold cyan]\n"
                             "  • Or type [bold cyan]browser[/bold cyan] (e.g. [dim]browser firefox[/dim]) to load from a local browser",
                             title="Cookie / Token Login",
@@ -273,6 +292,15 @@ if __name__ == "__main__":
                     else:
                         login_method = "Pasted Cookies"
                         parsed_cookies = Udemy.parse_cookies_input(raw_input)
+                        if (
+                            "access_token" in parsed_cookies
+                            and not parsed_cookies.get("client_id")
+                        ):
+                            cid = console.input(
+                                "[cyan]Paste your Udemy client_id cookie value (required for checkout): [/cyan]"
+                            ).strip()
+                            if cid:
+                                parsed_cookies["client_id"] = cid
                         udemy.set_cookies(parsed_cookies)
 
                 logger.info(f"Trying to login using {login_method}")

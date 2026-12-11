@@ -158,6 +158,22 @@ class Course:
     def __str__(self):
         return f"{self.title} - {self.url}"
 
+    CATEGORY_SLUG_MAP = {
+        "business": "Business",
+        "design": "Design",
+        "development": "Development",
+        "finance-and-accounting": "Finance & Accounting",
+        "health-and-fitness": "Health & Fitness",
+        "it-and-software": "IT & Software",
+        "lifestyle": "Lifestyle",
+        "marketing": "Marketing",
+        "music": "Music",
+        "office-productivity": "Office Productivity",
+        "personal-development": "Personal Development",
+        "photography-and-video": "Photography & Video",
+        "teaching-and-academics": "Teaching & Academics",
+    }
+
     def set_metadata(self, dma):
         """Set course metadata from the data-module-args JSON"""
         try:
@@ -175,9 +191,17 @@ class Course:
                 if i["absolute_url"]
             ]
             self.language = course_data["localeSimpleEnglishTitle"]
-            self.category = dma["serverSideProps"]["topicMenu"]["breadcrumbs"][0][
-                "title"
-            ]
+            primary_breadcrumb = dma["serverSideProps"]["topicMenu"]["breadcrumbs"][0]
+            breadcrumb_url = primary_breadcrumb.get("url", "")
+            slug_parts = [p for p in breadcrumb_url.strip("/").split("/") if p]
+            category_slug = (
+                slug_parts[1].lower()
+                if len(slug_parts) >= 2 and slug_parts[0].lower() == "courses"
+                else ""
+            )
+            self.category = self.CATEGORY_SLUG_MAP.get(
+                category_slug, primary_breadcrumb["title"]
+            )
             self.rating = course_data["rating"]
             self.last_update = course_data["lastUpdateDate"]
             self.is_free = not course_data.get("isPaid", True)
@@ -1231,12 +1255,11 @@ class Udemy:
             logger.error("Login Failed: " + str(data))
             raise LoginException("Login Failed")
 
-        # Capture any refreshed cookies (such as csrftoken) returned by Udemy
-        for cookie_name, cookie_val in s.cookies.get_dict().items():
-            if cookie_val and (
-                cookie_name not in self.cookie_dict or cookie_name == "csrftoken"
-            ):
-                self.cookie_dict[cookie_name] = cookie_val
+        # Capture refreshed csrftoken if returned by Udemy (avoid copying ud_locale,
+        # which can localize course category titles away from English settings keys).
+        refreshed_csrf = s.cookies.get("csrftoken")
+        if refreshed_csrf:
+            self.cookie_dict["csrftoken"] = refreshed_csrf
 
         self.display_name: str = data["header"]["user"]["display_name"]
         r = s.get(
@@ -1603,20 +1626,30 @@ class Udemy:
             "Sec-Fetch-Mode": "cors",
             "Sec-Fetch-Site": "same-origin",
             "Priority": "u=0",
-            "X-CSRF-Token": (
+        }
+
+        def _current_csrf():
+            return (
                 self.client.cookies.get("csrftoken", domain="www.udemy.com")
                 or self.client.cookies.get("csrftoken", domain=".udemy.com")
                 or self.client.cookies.get("csrftoken")
                 or self.cookie_dict.get("csrftoken")
                 or self.cookie_dict.get("csrf_token")
-            ),
-        }
+            )
+
+        if not _current_csrf():
+            self.client.get("https://www.udemy.com/payment/checkout/", headers=headers)
+
         for _ in range(0, 3):
+            csrf_token = _current_csrf()
+            if csrf_token:
+                headers["X-CSRF-Token"] = csrf_token
             r = self.client.post(
                 "https://www.udemy.com/payment/checkout-submit/",
                 json=payload,
                 headers=headers,
             )
+            status_code = r.status_code
             try:
                 if r.headers.get("retry-after"):
                     logger.error(
@@ -1624,7 +1657,7 @@ class Udemy:
                     )
                     logger.error(r.text)
                     exit()
-                if r.status_code == 504:
+                if status_code == 504:
                     r = {"status": "succeeded", "message": "Request Timeout"}
                 else:
                     r = r.json()
@@ -1649,6 +1682,14 @@ class Udemy:
                     color="green",
                 )
                 return
+            if status_code == 403 and not (
+                self.client.cookies.get("client_id")
+                or self.cookie_dict.get("client_id")
+            ):
+                logger.error(
+                    "Bulk checkout returned HTTP 403 and 'client_id' cookie is missing. "
+                    "Udemy requires both 'access_token' and 'client_id' cookies for checkout."
+                )
             logger.error(f"Bulk checkout failed {_+1}: {r}, Retrying...")
             self.client.get("https://www.udemy.com/payment/checkout/", headers=headers)
             time.sleep(5 + _)

@@ -152,7 +152,7 @@ class TestGetSessionInfo:
 
         mock_session = MagicMock()
         mock_session.cookies = requests.utils.cookiejar_from_dict(
-            {"csrftoken": "fresh_csrf"}
+            {"csrftoken": "fresh_csrf", "ud_locale": "fr_FR"}
         )
 
         me_resp = MagicMock()
@@ -178,6 +178,7 @@ class TestGetSessionInfo:
         assert u.currency == "USD"
         assert u.cookie_dict["csrftoken"] == "fresh_csrf"
         assert u.cookie_dict["access_token"] == "tok123"
+        assert "ud_locale" not in u.cookie_dict
 
     def test_non_json_response_raises_login_exception(self, monkeypatch):
         u = Udemy("cli")
@@ -193,3 +194,94 @@ class TestGetSessionInfo:
 
         with pytest.raises(LoginException, match="HTTP 403"):
             u.get_session_info()
+
+
+class TestCourseCategoryLocale:
+    def test_maps_localized_french_category_via_breadcrumb_url(self):
+        c = base.Course("Test Course", "https://www.udemy.com/course/test-course/")
+        dma = {
+            "serverSideProps": {
+                "course": {
+                    "instructors": {"instructors_info": [{"absolute_url": "/user/jane/"}]},
+                    "localeSimpleEnglishTitle": "English",
+                    "rating": 4.5,
+                    "lastUpdateDate": "2026-10-01",
+                    "isPaid": True,
+                },
+                "topicMenu": {
+                    "breadcrumbs": [
+                        {"title": "Informatique et logiciels", "url": "/courses/it-and-software/"}
+                    ]
+                },
+            }
+        }
+        c.set_metadata(dma)
+        assert c.is_valid is True
+        assert c.category == "IT & Software"
+
+    def test_falls_back_to_breadcrumb_title_for_unknown_slug(self):
+        c = base.Course("Test Course", "https://www.udemy.com/course/test-course/")
+        dma = {
+            "serverSideProps": {
+                "course": {
+                    "instructors": {"instructors_info": []},
+                    "localeSimpleEnglishTitle": "English",
+                    "rating": 4.0,
+                    "lastUpdateDate": "2026-10-01",
+                    "isPaid": True,
+                },
+                "topicMenu": {
+                    "breadcrumbs": [
+                        {"title": "Custom Category", "url": "/courses/custom-slug/"}
+                    ]
+                },
+            }
+        }
+        c.set_metadata(dma)
+        assert c.category == "Custom Category"
+
+
+class TestBulkCheckoutCsrf:
+    def test_fetches_missing_csrf_before_submit(self):
+        u = Udemy("cli")
+        u.currency = "EUR"
+        u.cookie_dict = {"access_token": "tok", "client_id": "cid"}
+        u.enrolled_courses = {}
+        u.settings = {"save_txt": False}
+
+        course = base.Course(
+            "Test", "https://www.udemy.com/course/test-slug/?couponCode=FREE100"
+        )
+        course.course_id = "12345"
+        course.is_free = False
+        course.price = 19.99
+        u.valid_courses = [course]
+
+        jar = requests.cookies.RequestsCookieJar()
+        jar.set("access_token", "tok")
+        jar.set("client_id", "cid")
+
+        mock_client = MagicMock()
+        mock_client.cookies = jar
+
+        def fake_get(url, headers=None):
+            jar.set("csrftoken", "fetched_csrf_123")
+            return MagicMock(status_code=200)
+
+        captured_headers = {}
+
+        def fake_post(url, json=None, headers=None):
+            captured_headers.update(headers or {})
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {}
+            resp.json.return_value = {"status": "succeeded"}
+            return resp
+
+        mock_client.get.side_effect = fake_get
+        mock_client.post.side_effect = fake_post
+        u.client = mock_client
+
+        u.bulk_checkout()
+        assert captured_headers.get("X-CSRF-Token") == "fetched_csrf_123"
+        assert u.successfully_enrolled_c == 1
