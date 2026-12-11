@@ -47,13 +47,13 @@
     "sites": {
         "Real Discount": true,
         "Courson": true,
-        "IDownloadCoupons": true,
-        "Tutorial Bar": true,
+        "IDownloadCoupons": false,
+        "Tutorial Bar": false,
         "E-next": true,
         "Discudemy": true,
         "Udemy Freebies": true,
         "Course Joiner": true,
-        "Course Vania": true
+        "Course Vania": false
     },
     "email": "",
     "password": "",

@@ -54,13 +54,13 @@ logger.info(f"Program started - {VERSION}")
 scraper_dict: dict = {
     "Real Discount": "rd",
     "Courson": "cxyz",
-    "IDownloadCoupons": "idc",
+    # "IDownloadCoupons": "idc",
     # "Tutorial Bar": "tb",
     "E-next": "en",
     "Discudemy": "du",
     "Udemy Freebies": "uf",
     "Course Joiner": "cj",
-    "Course Vania": "cv",
+    # "Course Vania": "cv",
 }
 
 LINKS = {
@@ -507,7 +507,7 @@ class Scraper:
                     r"load_content\"\:\"(.*?)\"", content.decode("utf-8"), re.DOTALL
                 ).group(1)
                 logger.debug(f"Nonce: {nonce}")
-            except IndexError:
+            except (IndexError, AttributeError):
                 self.set_attr("error", "Nonce not found")
                 self.set_attr("length", -1)
                 self.set_attr("done", True)
