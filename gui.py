@@ -260,6 +260,8 @@ if login_error:
     ]
 
     login_window = sg.Window(login_title, login_layout, finalize=True)
+    login_window.bring_to_front()
+    logger.info("Login window opened")
     while True:
         event, values = login_window.read()
         logger.info(f"Login window event: {event}")
@@ -763,6 +765,8 @@ main_window = sg.Window(
     main_lo,
     finalize=True,
 )
+main_window.bring_to_front()
+logger.info("Main window opened")
 threading.Thread(target=update_enrolled_courses, daemon=True).start()
 while True:
     event, values = main_window.read()
