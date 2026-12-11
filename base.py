@@ -829,7 +829,7 @@ class Udemy:
             self.interface == "cli" and "use_browser_cookies" not in self.settings
         ):  # v2.1
             self.settings["use_browser_cookies"] = False
-        if self.interface == "cli" and "cookies" not in self.settings:
+        if "cookies" not in self.settings:
             self.settings["cookies"] = {}
         # v2.2
         if "course_update_threshold_months" not in self.settings:

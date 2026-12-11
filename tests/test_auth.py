@@ -329,3 +329,16 @@ class TestMaxEnroll:
         assert u.excluded_c == 1
         assert u.expired_c == 1
         assert u.total_courses_processed == 4  # Stopped before processing valid-two
+
+
+class TestGuiSettingsDefaults:
+    def test_gui_load_settings_initializes_cookies(self, tmp_path, monkeypatch):
+        settings_path = tmp_path / "duce-gui-settings.json"
+        monkeypatch.setattr(
+            base, "get_user_data_path", lambda filename: str(tmp_path / filename)
+        )
+        u = Udemy("gui")
+        u.load_settings()
+        assert "cookies" in u.settings
+        assert u.settings["cookies"] == {}
+        assert settings_path.exists()
