@@ -372,7 +372,7 @@ class Scraper:
                         self.append_to_list(title, link)
                     self.set_attr("progress", i + 1)
 
-        except:
+        except Exception:
             self.handle_exception()
         self.set_attr("done", True)
 
@@ -422,7 +422,7 @@ class Scraper:
                     else:
                         logger.error(f"Unknown link format: {link}")
                     self.set_attr("progress", i + 1)
-        except:
+        except Exception:
             self.handle_exception()
         self.set_attr("done", True)
 
@@ -460,7 +460,7 @@ class Scraper:
                 if link:
                     self.append_to_list(title, link)
 
-        except:
+        except Exception:
             self.handle_exception()
         self.set_attr("done", True)
 
@@ -504,12 +504,13 @@ class Scraper:
                     title = soup.find("h3").string.strip()
                     try:
                         link = soup.find("a", {"class": "btn btn-primary"})["href"]
-                    except:
+                    except (TypeError, KeyError):
                         with open("error.html", "w", encoding="utf-8") as f:
                             f.write(soup.prettify())
+                        continue
                     self.append_to_list(title, link)
                     self.set_attr("progress", i + 1)
-        except:
+        except Exception:
             self.handle_exception()
         self.set_attr("done", True)
 
@@ -572,7 +573,7 @@ class Scraper:
                                 self.append_to_list(title, link)
                     self.set_attr("progress", i + 1)
 
-        except:
+        except Exception:
             self.handle_exception()
         self.set_attr("done", True)
 
@@ -600,7 +601,7 @@ class Scraper:
                         link = f"https://www.udemy.com/course/{item['id_name']}/?couponCode={item['coupon_code']}"
                         self.append_to_list(title, link)
                     self.set_attr("progress", i + 1)
-        except:
+        except Exception:
             self.handle_exception()
 
         self.set_attr("done", True)
