@@ -6,8 +6,11 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-import base
-from base import LoginException, RateLimitException, Udemy
+from duce import auth as duce_auth
+from duce import config as duce_config
+from duce import http as duce_http
+from duce.enroller import Udemy
+from duce.models import Course, LoginException, RateLimitException
 
 
 class TestParseCookiesInput:
@@ -117,7 +120,7 @@ class TestFetchCookies:
                 {c["name"]: c["value"] for c in items}
             ),
         )
-        monkeypatch.setattr(base, "rookiepy", fake_rookie)
+        monkeypatch.setattr(duce_auth, "rookiepy", fake_rookie)
 
         u.fetch_cookies()
         assert u.cookie_dict == {"access_token": "ff_tok", "csrftoken": "ff_csrf"}
@@ -135,7 +138,7 @@ class TestFetchCookies:
             edge=appbound_err,
             firefox=lambda domains: [],
         )
-        monkeypatch.setattr(base, "rookiepy", fake_rookie)
+        monkeypatch.setattr(duce_auth, "rookiepy", fake_rookie)
 
         with pytest.raises(LoginException, match="App-Bound Encryption"):
             u.fetch_cookies()
@@ -171,7 +174,7 @@ class TestGetSessionInfo:
         client_session.headers = {}
 
         sessions = iter([mock_session, client_session])
-        monkeypatch.setattr(base, "create_http_session", lambda: next(sessions))
+        monkeypatch.setattr(duce_http, "create_http_session", lambda: next(sessions))
         monkeypatch.setattr(u, "get_enrolled_courses", lambda **_: None)
 
         u.get_session_info()
@@ -191,7 +194,7 @@ class TestGetSessionInfo:
         bad_resp.json.side_effect = ValueError("No JSON")
         mock_session.get.return_value = bad_resp
 
-        monkeypatch.setattr(base, "create_http_session", lambda: mock_session)
+        monkeypatch.setattr(duce_http, "create_http_session", lambda: mock_session)
 
         with pytest.raises(LoginException, match="HTTP 403"):
             u.get_session_info()
@@ -199,7 +202,7 @@ class TestGetSessionInfo:
 
 class TestCourseCategoryLocale:
     def test_maps_localized_french_category_via_breadcrumb_url(self):
-        c = base.Course("Test Course", "https://www.udemy.com/course/test-course/")
+        c = Course("Test Course", "https://www.udemy.com/course/test-course/")
         dma = {
             "serverSideProps": {
                 "course": {
@@ -221,7 +224,7 @@ class TestCourseCategoryLocale:
         assert c.category == "IT & Software"
 
     def test_falls_back_to_breadcrumb_title_for_unknown_slug(self):
-        c = base.Course("Test Course", "https://www.udemy.com/course/test-course/")
+        c = Course("Test Course", "https://www.udemy.com/course/test-course/")
         dma = {
             "serverSideProps": {
                 "course": {
@@ -250,7 +253,7 @@ class TestBulkCheckoutCsrf:
         u.enrolled_courses = {}
         u.settings = {"save_txt": False}
 
-        course = base.Course(
+        course = Course(
             "Test", "https://www.udemy.com/course/test-slug/?couponCode=FREE100"
         )
         course.course_id = "12345"
@@ -296,11 +299,11 @@ class TestMaxEnroll:
         u.enrolled_courses = {"already-owned": "2026-01-01T00:00:00Z"}
         u.update_progress = lambda: None
 
-        c_owned = base.Course("Owned", "https://www.udemy.com/course/already-owned/?couponCode=A")
-        c_excluded = base.Course("Excluded", "https://www.udemy.com/course/excluded-one/?couponCode=B")
-        c_expired = base.Course("Expired", "https://www.udemy.com/course/expired-one/?couponCode=C")
-        c_valid_1 = base.Course("Valid 1", "https://www.udemy.com/course/valid-one/?couponCode=D")
-        c_valid_2 = base.Course("Valid 2", "https://www.udemy.com/course/valid-two/?couponCode=E")
+        c_owned = Course("Owned", "https://www.udemy.com/course/already-owned/?couponCode=A")
+        c_excluded = Course("Excluded", "https://www.udemy.com/course/excluded-one/?couponCode=B")
+        c_expired = Course("Expired", "https://www.udemy.com/course/expired-one/?couponCode=C")
+        c_valid_1 = Course("Valid 1", "https://www.udemy.com/course/valid-one/?couponCode=D")
+        c_valid_2 = Course("Valid 2", "https://www.udemy.com/course/valid-two/?couponCode=E")
 
         u.scraped_data = [c_owned, c_excluded, c_expired, c_valid_1, c_valid_2]
 
@@ -337,7 +340,7 @@ class TestGuiSettingsDefaults:
     def test_gui_load_settings_initializes_cookies(self, tmp_path, monkeypatch):
         settings_path = tmp_path / "duce-gui-settings.json"
         monkeypatch.setattr(
-            base, "get_user_data_path", lambda filename: str(tmp_path / filename)
+            duce_config, "get_user_data_path", lambda filename: str(tmp_path / filename)
         )
         u = Udemy("gui")
         u.load_settings()
@@ -406,7 +409,7 @@ class TestGracefulScraperFailure:
 class TestEnrolledCoursesCache:
     def _make_udemy(self, tmp_path, monkeypatch, user_id=42):
         monkeypatch.setattr(
-            base, "get_user_data_path", lambda filename: str(tmp_path / filename)
+            duce_config, "get_user_data_path", lambda filename: str(tmp_path / filename)
         )
         u = Udemy("cli")
         u.user_id = user_id
@@ -530,7 +533,7 @@ class TestEnrolledCoursesCache:
         u.update_progress = lambda: None
 
         # 1. Free course enrollment updates cache
-        free_course = base.Course("Free", "https://www.udemy.com/course/free-slug/")
+        free_course = Course("Free", "https://www.udemy.com/course/free-slug/")
         u.scraped_data = [free_course]
 
         def fake_get_course_id():
@@ -551,7 +554,7 @@ class TestEnrolledCoursesCache:
         assert "free-slug" in saved["courses"]
 
         # 2. Bulk checkout updates cache
-        paid_course = base.Course(
+        paid_course = Course(
             "Paid", "https://www.udemy.com/course/paid-slug/?couponCode=FREE"
         )
         paid_course.course_id = "20"
@@ -617,7 +620,7 @@ class TestRateLimitingAndSingleFetch:
         resp.content = html
         u.client.get.return_value = resp
 
-        u.course = base.Course("Test", "https://www.udemy.com/course/test-course/")
+        u.course = Course("Test", "https://www.udemy.com/course/test-course/")
         u.get_course_id()
 
         assert u.course.course_id == "999"
@@ -628,7 +631,7 @@ class TestRateLimitingAndSingleFetch:
         u.client = MagicMock()
 
         slept = []
-        monkeypatch.setattr(base.time, "sleep", slept.append)
+        monkeypatch.setattr(duce_http.time, "sleep", slept.append)
 
         r429 = MagicMock(status_code=429, headers={"Retry-After": "12"})
         r200 = MagicMock(status_code=200, headers={})
@@ -646,7 +649,7 @@ class TestRateLimitingAndSingleFetch:
     ):
         u = Udemy("cli")
         u.client = MagicMock()
-        monkeypatch.setattr(base.time, "sleep", lambda _s: None)
+        monkeypatch.setattr(duce_http.time, "sleep", lambda _s: None)
 
         r429 = MagicMock(status_code=429, headers={"Retry-After": "5"})
         u.client.post.return_value = r429
@@ -657,16 +660,16 @@ class TestRateLimitingAndSingleFetch:
 
     def test_parse_retry_after_clamping_and_backoff(self):
         # Numeric value clamped to 300s max (+ 0.5..2.0 jitter)
-        assert 300.5 <= Udemy._parse_retry_after("9999", 0) <= 302.0
+        assert 300.5 <= duce_http.parse_retry_after("9999", 0) <= 302.0
         # Small value clamped to 5s min (+ 0.5..2.0 jitter)
-        assert 5.5 <= Udemy._parse_retry_after("1", 0) <= 7.0
+        assert 5.5 <= duce_http.parse_retry_after("1", 0) <= 7.0
         # Missing header uses exponential backoff: 10 * 2**1 = 20 (+ jitter)
-        assert 20.5 <= Udemy._parse_retry_after(None, 1) <= 22.0
+        assert 20.5 <= duce_http.parse_retry_after(None, 1) <= 22.0
 
     def test_sleep_with_jitter_respects_zero_and_bounds(self, monkeypatch):
         u = Udemy("cli")
         slept = []
-        monkeypatch.setattr(base.time, "sleep", slept.append)
+        monkeypatch.setattr(duce_http.time, "sleep", slept.append)
 
         u.request_delay = 0.0
         assert u._sleep_with_jitter() == 0.0
@@ -678,9 +681,9 @@ class TestRateLimitingAndSingleFetch:
         assert slept == [actual]
 
     def test_create_http_session_returns_curl_cffi_session(self):
-        session = base.create_http_session()
+        session = duce_http.create_http_session()
         try:
-            assert isinstance(session, base.curl_requests.Session)
+            assert isinstance(session, duce_http.curl_requests.Session)
             assert session.impersonate == "chrome"
         finally:
             session.close()

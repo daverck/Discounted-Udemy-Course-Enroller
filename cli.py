@@ -21,12 +21,13 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
-from base import (
+from duce import (
     VERSION,
     LoginException,
     RateLimitException,
     Scraper,
     Udemy,
+    extract_persisted_cookies,
     logger,
     scraper_dict,
 )
@@ -373,11 +374,9 @@ if __name__ == "__main__":
                     )
 
                 if login_method in ("Pasted Cookies", "Saved Cookies", "Environment Cookies"):
-                    udemy.settings["cookies"] = {
-                        k: v
-                        for k, v in udemy.cookie_dict.items()
-                        if k in ("access_token", "client_id", "csrftoken", "dj_session_id")
-                    } or dict(udemy.cookie_dict)
+                    udemy.settings["cookies"] = extract_persisted_cookies(
+                        udemy.cookie_dict
+                    )
                 elif login_method == "Browser Cookies":
                     udemy.settings["use_browser_cookies"] = True
                 login_successful = True

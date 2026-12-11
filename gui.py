@@ -6,7 +6,16 @@ from webbrowser import open as web
 
 import FreeSimpleGUI as sg
 
-from base import LINKS, VERSION, LoginException, Scraper, Udemy, logger, scraper_dict
+from duce import (
+    LINKS,
+    VERSION,
+    LoginException,
+    Scraper,
+    Udemy,
+    extract_persisted_cookies,
+    logger,
+    scraper_dict,
+)
 from images import check_mark, icon
 
 sg.set_global_icon(icon)
@@ -409,17 +418,9 @@ if login_error:
                 udemy.get_session_info()
                 udemy.settings["stay_logged_in"]["manual"] = stay_logged_in
                 if stay_logged_in:
-                    udemy.settings["cookies"] = {
-                        k: v
-                        for k, v in udemy.cookie_dict.items()
-                        if k
-                        in (
-                            "access_token",
-                            "client_id",
-                            "csrftoken",
-                            "dj_session_id",
-                        )
-                    } or dict(udemy.cookie_dict)
+                    udemy.settings["cookies"] = extract_persisted_cookies(
+                        udemy.cookie_dict
+                    )
                 else:
                     udemy.settings["cookies"] = {}
             udemy.save_settings()
