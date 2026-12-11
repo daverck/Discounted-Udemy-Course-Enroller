@@ -6,6 +6,7 @@ from duce.auth import (
     fetch_browser_cookies,
     normalize_cookies,
     parse_cookies_input,
+    validate_checkout_cookies,
 )
 from duce.cache import (
     ENROLLED_CACHE_FILENAME,
@@ -66,4 +67,5 @@ __all__ = [
     "scraper_dict",
     "sleep_with_jitter",
     "udemy_request",
+    "validate_checkout_cookies",
 ]

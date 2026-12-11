@@ -154,6 +154,16 @@ def extract_persisted_cookies(cookie_dict: dict[str, str]) -> dict[str, str]:
     } or dict(cookie_dict)
 
 
+def validate_checkout_cookies(cookies: dict[str, str]) -> dict[str, str]:
+    """Ensure cookies include client_id when authenticating via access_token."""
+    if "access_token" in cookies and not cookies.get("client_id"):
+        raise LoginException(
+            "Missing 'client_id' cookie (required by Udemy for checkout). "
+            "Provide your client_id alongside access_token, or paste a full Cookie header / JSON export."
+        )
+    return cookies
+
+
 def fetch_browser_cookies(
     browser: str | None = None,
 ) -> tuple[dict[str, str], requests.cookies.RequestsCookieJar]:

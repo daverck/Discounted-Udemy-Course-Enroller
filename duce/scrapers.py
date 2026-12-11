@@ -62,6 +62,58 @@ class Scraper:
         logger.info(f"Scraping finished. Found {len(scraped_data)} unique courses.")
         return list(scraped_data)
 
+    def scrape_site(self, site: str, on_start=None, on_progress=None) -> int:
+        """Run a single site scraper in a worker thread and poll until completion.
+
+        Callbacks:
+            on_start(total: int): called once initial item count is known (> 0)
+            on_progress(current: int, total: int): called periodically while scraping
+        Returns:
+            Number of courses scraped for this site.
+        Raises:
+            RuntimeError: if the scraper reports an error or length == -1.
+        """
+        code_name = scraper_dict[site]
+        threading.Thread(target=getattr(self, code_name), daemon=True).start()
+
+        while (
+            getattr(self, f"{code_name}_length") == 0
+            and not getattr(self, f"{code_name}_done")
+            and not getattr(self, f"{code_name}_error")
+        ):
+            time.sleep(0.1)
+
+        if getattr(self, f"{code_name}_length") == -1 or getattr(
+            self, f"{code_name}_error"
+        ):
+            raise RuntimeError(
+                getattr(self, f"{code_name}_error") or f"Error in: {site}"
+            )
+
+        total_length = getattr(self, f"{code_name}_length")
+        if on_start and total_length > 0:
+            on_start(total_length)
+
+        while not getattr(self, f"{code_name}_done") and not getattr(
+            self, f"{code_name}_error"
+        ):
+            current = getattr(self, f"{code_name}_progress")
+            total_length = getattr(self, f"{code_name}_length")
+            if on_progress and total_length > 0:
+                on_progress(current, total_length)
+            time.sleep(0.1)
+
+        if getattr(self, f"{code_name}_error"):
+            raise RuntimeError(getattr(self, f"{code_name}_error"))
+
+        final_length = getattr(self, f"{code_name}_length")
+        if on_progress and final_length > 0:
+            on_progress(final_length, final_length)
+
+        found = len(getattr(self, f"{code_name}_data"))
+        logger.debug(f"Courses Found {code_name}: {found}")
+        return found
+
     def append_to_list(self, title: str, link: str):
         target = getattr(self, f"{inspect.stack()[1].function}_data")
         course = Course(title, link)

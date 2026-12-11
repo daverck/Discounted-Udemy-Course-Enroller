@@ -1,8 +1,6 @@
 import argparse
 import os
 import sys
-import threading
-import time
 import traceback
 from datetime import datetime
 
@@ -176,50 +174,19 @@ def create_course_panel(udemy: Udemy, total_courses: int) -> Panel:
 
 
 def create_scraping_thread(site: str):
-
     code_name = scraper_dict[site]
     task_id = udemy.progress.add_task(site, total=100)
     try:
-        threading.Thread(target=getattr(scraper, code_name), daemon=True).start()
-        while (
-            getattr(scraper, f"{code_name}_length") == 0
-            and not getattr(scraper, f"{code_name}_done")
-            and not getattr(scraper, f"{code_name}_error")
-        ):
-            time.sleep(0.1)
-        if getattr(scraper, f"{code_name}_length") == -1 or getattr(
-            scraper, f"{code_name}_error"
-        ):
-            raise Exception(getattr(scraper, f"{code_name}_error") or f"Error in: {site}")
-
-        total_length = getattr(scraper, f"{code_name}_length")
-        if total_length > 0:
-            udemy.progress.update(task_id, total=total_length)
-
-        while not getattr(scraper, f"{code_name}_done") and not getattr(
-            scraper, f"{code_name}_error"
-        ):
-            current = getattr(scraper, f"{code_name}_progress")
-            total_length = getattr(scraper, f"{code_name}_length")
-            if total_length > 0:
-                udemy.progress.update(
-                    task_id,
-                    completed=current,
-                    total=total_length,
-                )
-            time.sleep(0.1)
-
-        if getattr(scraper, f"{code_name}_error"):
-            raise Exception(getattr(scraper, f"{code_name}_error"))
-
-        final_length = getattr(scraper, f"{code_name}_length")
-        if final_length > 0:
-            udemy.progress.update(task_id, completed=final_length, total=final_length)
-        else:
-            udemy.progress.update(task_id, completed=1, total=1)
-        logger.debug(
-            f"Courses Found {code_name}: {len(getattr(scraper, f'{code_name}_data'))}"
+        scraper.scrape_site(
+            site,
+            on_start=lambda total: udemy.progress.update(task_id, total=total),
+            on_progress=lambda current, total: udemy.progress.update(
+                task_id, completed=current, total=total
+            ),
         )
+        final_length = getattr(scraper, f"{code_name}_length")
+        if final_length <= 0:
+            udemy.progress.update(task_id, completed=1, total=1)
     except Exception as e:
         error = getattr(scraper, f"{code_name}_error", None) or str(e) or traceback.format_exc()
         logger.warning(f"Scraper failed for {site} (skipped): {error}")
