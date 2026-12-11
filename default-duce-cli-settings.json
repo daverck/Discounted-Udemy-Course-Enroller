@@ -60,6 +60,7 @@
     ],
     "email": "",
     "password": "",
+    "cookies": {},
     "save_txt": true,
     "discounted_only": false,
     "use_browser_cookies": false,

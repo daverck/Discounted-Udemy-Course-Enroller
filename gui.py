@@ -177,7 +177,12 @@ try:
         udemy.fetch_cookies()
 
     elif udemy.settings["stay_logged_in"]["manual"]:
-        udemy.manual_login(udemy.settings["email"], udemy.settings["password"])
+        saved_cookies = udemy.settings.get("cookies") or {}
+        if not saved_cookies:
+            raise LoginException("No Saved Cookies Found")
+        if "access_token" in saved_cookies and not saved_cookies.get("client_id"):
+            raise LoginException("Saved cookies are missing 'client_id'")
+        udemy.set_cookies(saved_cookies)
     else:
         raise LoginException("No Saved Login Found")
     udemy.get_session_info()
@@ -188,6 +193,7 @@ except LoginException:
 #     and not udemy.settings["stay_logged_in"]["manual"]
 # ) or login_error:
 if login_error:
+    saved_cookies = udemy.settings.get("cookies") or {}
     c1 = [
         [
             sg.Button(key="a_login", image_data=auto_login),
@@ -204,22 +210,29 @@ if login_error:
     ]
     c2 = [
         [
-            sg.T("Email"),
+            sg.T(
+                "Udemy requires cookie/token login (DevTools -> Application -> Cookies):",
+                font=("Helvetica", 9),
+            )
+        ],
+        [
+            sg.T("access_token / Cookies", size=(18, 1)),
             sg.InputText(
-                default_text=udemy.settings["email"],
-                key="email",
-                size=(20, 1),
+                default_text=saved_cookies.get("access_token", ""),
+                key="cookie_input",
+                size=(36, 1),
                 pad=(5, 5),
+                tooltip="Paste access_token, full Cookie header, Cookie-Editor JSON, or path to cookies.txt",
             ),
         ],
         [
-            sg.T("Password"),
+            sg.T("client_id", size=(18, 1)),
             sg.InputText(
-                default_text=udemy.settings["password"],
-                key="password",
-                size=(20, 1),
+                default_text=saved_cookies.get("client_id", ""),
+                key="client_id",
+                size=(36, 1),
                 pad=(5, 5),
-                password_char="*",
+                tooltip="Required by Udemy for checkout when pasting a bare access_token",
             ),
         ],
         [
@@ -254,21 +267,17 @@ if login_error:
             login_window.refresh()
             try:
                 udemy.fetch_cookies()
-                try:
-                    udemy.get_session_info()
-                    udemy.settings["stay_logged_in"]["auto"] = values["sli_a"]
-                    udemy.save_settings()
-                    login_window.close()
-                    break
-                except Exception:
-                    logger.exception("Error in auto login")
-                    sg.popup_auto_close(
-                        "Make sure you are logged in to udemy.com in your browser",
-                        title="Error",
-                        auto_close_duration=3,
-                        no_titlebar=True,
-                    )
-
+                udemy.get_session_info()
+                udemy.settings["stay_logged_in"]["auto"] = values["sli_a"]
+                udemy.save_settings()
+                login_window.close()
+                break
+            except LoginException as e:
+                logger.error(f"Auto login failed: {e}")
+                sg.popup_error(
+                    str(e),
+                    title="Browser Cookie Login Failed",
+                )
             except Exception:
                 logger.exception("Error in auto login")
                 e = traceback.format_exc()
@@ -279,8 +288,13 @@ if login_error:
             login_window["col1"].update(visible=False)
             login_window["col2"].update(visible=True)
 
-            login_window["email"].update(value=udemy.settings["email"])
-            login_window["password"].update(value=udemy.settings["password"])
+            current_cookies = udemy.settings.get("cookies") or {}
+            login_window["cookie_input"].update(
+                value=current_cookies.get("access_token", "")
+            )
+            login_window["client_id"].update(
+                value=current_cookies.get("client_id", "")
+            )
 
         elif event == "Github":
             web(LINKS["github"])
@@ -296,34 +310,60 @@ if login_error:
             login_window["col2"].update(visible=False)
 
         elif event == "Login":
-            udemy.settings["email"] = values["email"]
-            udemy.settings["password"] = values["password"]
             try:
                 try:
-                    udemy.manual_login(
-                        udemy.settings["email"], udemy.settings["password"]
-                    )
+                    parsed_cookies = Udemy.parse_cookies_input(values["cookie_input"])
+                    client_id_val = values["client_id"].strip()
+                    if client_id_val:
+                        parsed_cookies["client_id"] = client_id_val
+                    if "access_token" in parsed_cookies and not parsed_cookies.get(
+                        "client_id"
+                    ):
+                        raise LoginException(
+                            "Missing 'client_id' cookie (required by Udemy for checkout). "
+                            "Paste your client_id in the second field, or paste a full Cookie header / JSON export."
+                        )
+                    udemy.set_cookies(parsed_cookies)
                     udemy.get_session_info()
                     udemy.settings["stay_logged_in"]["manual"] = values["sli_m"]
+                    if values["sli_m"]:
+                        udemy.settings["cookies"] = {
+                            k: v
+                            for k, v in udemy.cookie_dict.items()
+                            if k
+                            in (
+                                "access_token",
+                                "client_id",
+                                "csrftoken",
+                                "dj_session_id",
+                            )
+                        } or dict(udemy.cookie_dict)
+                    else:
+                        udemy.settings["cookies"] = {}
                     udemy.save_settings()
                     login_window.close()
                     break
                 except LoginException as e:
-                    sg.popup_auto_close(
-                        e,
-                        title="Error",
-                        auto_close_duration=3,
-                        no_titlebar=True,
+                    sg.popup_error(
+                        str(e),
+                        title="Login Error",
                     )
             except Exception:
                 e = traceback.format_exc()
-                logger.exception()
+                logger.exception("Error in cookie login")
                 sg.popup_scrolled(e, title=f"Unknown Error {VERSION}")
 
 checkbox_lo = []
-for key in udemy.settings["sites"]:
+for key in scraper_dict:
     checkbox_lo.append(
-        [sg.Checkbox(key, key=key, default=udemy.settings["sites"][key], size=(18, 1))]
+        [
+            sg.Checkbox(
+                key,
+                key=key,
+                default=udemy.settings["sites"].get(key, True),
+                size=(18, 1),
+            )
+        ]
     )
 
 categories_lo = []
@@ -654,7 +694,7 @@ stats_panel = [
         sg.Text("Excluded Courses:", text_color="#4deeea", size=(15, 1)),
         sg.Text("0", key="stat_excluded", text_color="#FF4500", size=(8, 1)),
         sg.Text("Pending Enrollment:", text_color="#4deeea", size=(15, 1)),
-        sg.Text("0/20", key="stat_ready_enroll", text_color="#FFA500", size=(8, 1)),
+        sg.Text("0/5", key="stat_ready_enroll", text_color="#FFA500", size=(8, 1)),
     ],
 ]
 
@@ -737,6 +777,7 @@ while True:
             False,
             False,
         )
+        udemy.settings["cookies"] = {}
         udemy.save_settings()
         break
 
@@ -753,7 +794,8 @@ while True:
 
         for setting in ["languages", "categories", "sites"]:
             for key in udemy.settings[setting]:
-                udemy.settings[setting][key] = values[key]
+                if key in values:
+                    udemy.settings[setting][key] = values[key]
 
         udemy.settings["instructor_exclude"] = str(values["instructor_exclude"]).split()
         udemy.settings["title_exclude"] = list(

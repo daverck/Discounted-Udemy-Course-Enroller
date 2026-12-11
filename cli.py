@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 import traceback
@@ -221,48 +222,112 @@ if __name__ == "__main__":
             console.print(f"[bold yellow]{login_title}[/bold yellow]")
 
         login_successful = False
+        tried_env_cookies = False
         while not login_successful:
             try:
                 login_method = ""
+                env_cookies = (
+                    os.environ.get("UDEMY_COOKIES")
+                    or os.environ.get("UDEMY_ACCESS_TOKEN")
+                )
+                saved_cookies = udemy.settings.get("cookies") or {}
+
                 if udemy.settings["use_browser_cookies"]:
+                    login_method = "Browser Cookies"
                     with console.status(
                         "[cyan]Trying to login using browser cookies...[/cyan]"
                     ):
                         udemy.fetch_cookies()
-                        login_method = "Browser Cookies"
-                elif udemy.settings["email"] and udemy.settings["password"]:
-                    email, password = (
-                        udemy.settings["email"],
-                        udemy.settings["password"],
-                    )
-                    login_method = "Saved Email and Password"
+                elif env_cookies and not tried_env_cookies:
+                    login_method = "Environment Cookies"
+                    tried_env_cookies = True
+                    parsed_env = Udemy.parse_cookies_input(env_cookies)
+                    if (
+                        "client_id" not in parsed_env
+                        and os.environ.get("UDEMY_CLIENT_ID")
+                    ):
+                        parsed_env["client_id"] = os.environ["UDEMY_CLIENT_ID"].strip()
+                    udemy.set_cookies(parsed_env)
+                elif saved_cookies:
+                    login_method = "Saved Cookies"
+                    if (
+                        "access_token" in saved_cookies
+                        and not saved_cookies.get("client_id")
+                    ):
+                        console.print(
+                            "[yellow]Your saved cookies are missing 'client_id' (required by Udemy for checkout).[/yellow]"
+                        )
+                        cid = console.input(
+                            "[cyan]Paste your Udemy client_id cookie value (DevTools -> Application -> Cookies): [/cyan]"
+                        ).strip()
+                        if cid:
+                            saved_cookies = dict(saved_cookies)
+                            saved_cookies["client_id"] = cid
+                    udemy.set_cookies(saved_cookies)
                 else:
-                    email = console.input("[cyan]Email: [/cyan]")
-                    password = console.input("[cyan]Password: [/cyan]")
-                    login_method = "Email and Password"
+                    console.print(
+                        Panel(
+                            "[yellow]Udemy no longer supports email/password login.[/yellow]\n"
+                            "Sign in to [bold]https://www.udemy.com[/bold] in your browser, then:\n"
+                            "  • Paste your [bold cyan]access_token[/bold cyan] cookie (you'll also be asked for [bold cyan]client_id[/bold cyan], required for checkout)\n"
+                            "  • Or paste a full [bold cyan]Cookie[/bold cyan] header, [bold cyan]Cookie-Editor JSON[/bold cyan], or path to [bold cyan]cookies.txt[/bold cyan]\n"
+                            "  • Or type [bold cyan]browser[/bold cyan] (e.g. [dim]browser firefox[/dim]) to load from a local browser",
+                            title="Cookie / Token Login",
+                            border_style="cyan",
+                        )
+                    )
+                    raw_input = console.input(
+                        "[cyan]Paste access_token / cookies (or 'browser [name]'): [/cyan]"
+                    ).strip()
+                    if raw_input.lower() == "browser" or raw_input.lower().startswith(
+                        "browser "
+                    ):
+                        login_method = "Browser Cookies"
+                        parts = raw_input.split(None, 1)
+                        browser_name = parts[1].strip() if len(parts) > 1 else None
+                        with console.status(
+                            "[cyan]Trying to login using browser cookies...[/cyan]"
+                        ):
+                            udemy.fetch_cookies(browser=browser_name)
+                    else:
+                        login_method = "Pasted Cookies"
+                        parsed_cookies = Udemy.parse_cookies_input(raw_input)
+                        if (
+                            "access_token" in parsed_cookies
+                            and not parsed_cookies.get("client_id")
+                        ):
+                            cid = console.input(
+                                "[cyan]Paste your Udemy client_id cookie value (required for checkout): [/cyan]"
+                            ).strip()
+                            if cid:
+                                parsed_cookies["client_id"] = cid
+                        udemy.set_cookies(parsed_cookies)
 
                 logger.info(f"Trying to login using {login_method}")
                 console.print(f"[cyan]Trying to login using {login_method}...[/cyan]")
-                if "Email" in login_method:
-                    with console.status("[cyan]Logging in...[/cyan]"):
-                        udemy.manual_login(email, password)
 
                 with console.status("[cyan]Getting Enrolled Courses...[/cyan]"):
                     udemy.get_session_info()
 
-                if "Email" in login_method:
-                    udemy.settings["email"], udemy.settings["password"] = (
-                        email,
-                        password,
-                    )
+                if login_method in ("Pasted Cookies", "Saved Cookies", "Environment Cookies"):
+                    udemy.settings["cookies"] = {
+                        k: v
+                        for k, v in udemy.cookie_dict.items()
+                        if k in ("access_token", "client_id", "csrftoken", "dj_session_id")
+                    } or dict(udemy.cookie_dict)
+                elif login_method == "Browser Cookies":
+                    udemy.settings["use_browser_cookies"] = True
                 login_successful = True
             except LoginException as e:
-                handle_error("Login error", error=e, exit_program=False)
+                logger.error(f"Login error ({login_method or 'Input'}): {e}")
+                console.print(f"[bold red]Login failed:[/bold red] [red]{e}[/red]")
                 if "Browser" in login_method:
-                    console.print("[red]Can't login using cookies[/red]")
                     udemy.settings["use_browser_cookies"] = False
-                elif "Email" in login_method:
-                    udemy.settings["email"], udemy.settings["password"] = "", ""
+                elif login_method == "Saved Cookies":
+                    console.print(
+                        "[yellow]Saved cookies expired or invalid. Please provide fresh cookies.[/yellow]"
+                    )
+                    udemy.settings["cookies"] = {}
 
         udemy.save_settings()
         console.print(f"[bold green]Logged in as {udemy.display_name}[/bold green]")
