@@ -1,3 +1,4 @@
+import argparse
 import os
 import threading
 import time
@@ -123,7 +124,7 @@ def create_stats_panel(udemy: Udemy) -> Panel:
         "Excluded Courses:",
         f"[yellow]{udemy.excluded_c}[/yellow]",
         "Pending Enrollment:",
-        f"[orange1]{len(getattr(udemy, 'valid_courses', []))}/5[/orange1]",
+        f"[orange1]{len(getattr(udemy, 'valid_courses', []))}/{getattr(udemy, 'checkout_batch_size', 5)}[/orange1]",
     )
 
     grid = Table.grid(padding=2)
@@ -203,7 +204,24 @@ def create_scraping_thread(site: str):
         handle_error(f"Error in {site}", error=error, exit_program=True)
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Discounted Udemy Course Enroller (CLI)"
+    )
+    parser.add_argument(
+        "--max-enroll",
+        type=int,
+        default=None,
+        help="Stop after enrolling in N new courses (already enrolled, excluded, and expired courses do not count).",
+    )
+    args = parser.parse_args()
+    if args.max_enroll is not None and args.max_enroll <= 0:
+        parser.error("--max-enroll must be a positive integer")
+    return args
+
+
 if __name__ == "__main__":
+    args = parse_args()
     try:
         logger.info("Starting CLI application")
         udemy = Udemy("cli")
@@ -382,7 +400,7 @@ if __name__ == "__main__":
             udemy.update_progress = update_progress
 
             try:
-                udemy.start_new_enroll()
+                udemy.start_new_enroll(max_enroll=args.max_enroll)
             except KeyboardInterrupt:
                 console.print("[bold yellow]Process interrupted by user[/bold yellow]")
             except Exception as e:

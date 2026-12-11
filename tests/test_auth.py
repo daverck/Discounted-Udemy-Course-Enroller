@@ -285,3 +285,47 @@ class TestBulkCheckoutCsrf:
         u.bulk_checkout()
         assert captured_headers.get("X-CSRF-Token") == "fetched_csrf_123"
         assert u.successfully_enrolled_c == 1
+
+
+class TestMaxEnroll:
+    def test_max_enroll_ignores_already_enrolled_excluded_and_expired(self):
+        u = Udemy("cli")
+        u.settings = {"save_txt": False, "discounted_only": False}
+        u.enrolled_courses = {"already-owned": "2026-01-01T00:00:00Z"}
+        u.update_progress = lambda: None
+
+        c_owned = base.Course("Owned", "https://www.udemy.com/course/already-owned/?couponCode=A")
+        c_excluded = base.Course("Excluded", "https://www.udemy.com/course/excluded-one/?couponCode=B")
+        c_expired = base.Course("Expired", "https://www.udemy.com/course/expired-one/?couponCode=C")
+        c_valid_1 = base.Course("Valid 1", "https://www.udemy.com/course/valid-one/?couponCode=D")
+        c_valid_2 = base.Course("Valid 2", "https://www.udemy.com/course/valid-two/?couponCode=E")
+
+        u.scraped_data = [c_owned, c_excluded, c_expired, c_valid_1, c_valid_2]
+
+        def fake_get_course_id():
+            u.course.course_id = "1"
+            u.course.is_valid = True
+            u.course.is_free = False
+            u.course.is_excluded = u.course.slug == "excluded-one"
+
+        def fake_check_course():
+            u.course.is_coupon_valid = u.course.slug.startswith("valid-")
+
+        checked_out_batches = []
+
+        def fake_bulk_checkout():
+            checked_out_batches.append([c.slug for c in u.valid_courses])
+            u.successfully_enrolled_c += len(u.valid_courses)
+
+        u.get_course_id = fake_get_course_id
+        u.check_course = fake_check_course
+        u.bulk_checkout = fake_bulk_checkout
+
+        u.start_new_enroll(max_enroll=1)
+
+        assert checked_out_batches == [["valid-one"]]
+        assert u.successfully_enrolled_c == 1
+        assert u.already_enrolled_c == 1
+        assert u.excluded_c == 1
+        assert u.expired_c == 1
+        assert u.total_courses_processed == 4  # Stopped before processing valid-two

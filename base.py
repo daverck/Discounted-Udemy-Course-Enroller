@@ -1492,17 +1492,32 @@ class Udemy:
 
     def start_new_enroll(
         self,
+        max_enroll: int = None,
     ):  # no queue, bulk checkout - Now filters courses first, Experimental
-        """Filters scraped courses based on validity, settings, and coupon status."""
+        """Filters scraped courses based on validity, settings, and coupon status.
+
+        Args:
+            max_enroll (int | None): Optional cap on how many new courses to enroll in.
+                Already-enrolled, excluded, and expired courses do not count toward this limit.
+        """
         logger.info("Starting enrollment process")
+        if max_enroll is not None and max_enroll <= 0:
+            raise ValueError("max_enroll must be a positive integer")
         self.setup_txt_file()
 
         courses: list[Course] = self.scraped_data
         self.total_courses = len(courses)
         self.valid_courses: list[Course] = []
         self.total_courses_processed = 0  # Track progress for UI display
+        self.checkout_batch_size = min(5, max_enroll) if max_enroll is not None else 5
 
         for index, current_course in enumerate(courses):
+            if max_enroll is not None and self.successfully_enrolled_c >= max_enroll:
+                logger.info(
+                    f"Reached max_enroll limit ({max_enroll}), stopping enrollment."
+                )
+                break
+
             self.course = current_course
             self.total_courses_processed = (
                 index + 1
@@ -1560,15 +1575,34 @@ class Udemy:
                     self.valid_courses.append(self.course)
                     logger.info("Added for enrollment")
 
+                if max_enroll is not None:
+                    remaining = max(0, max_enroll - self.successfully_enrolled_c)
+                    batch_size = min(5, remaining) if remaining > 0 else 0
+                    self.checkout_batch_size = max(1, batch_size)
+                else:
+                    batch_size = 5
+                    self.checkout_batch_size = 5
+
                 self.update_progress()
-                if len(self.valid_courses) >= 5:
+                if batch_size > 0 and len(self.valid_courses) >= batch_size:
                     self.bulk_checkout()
                     self.valid_courses.clear()
             self.update_progress()
+            if max_enroll is not None and self.successfully_enrolled_c >= max_enroll:
+                logger.info(
+                    f"Reached max_enroll limit ({max_enroll}), stopping enrollment."
+                )
+                break
 
-        if self.valid_courses:
-            self.bulk_checkout()
-            self.valid_courses.clear()
+        if self.valid_courses and (
+            max_enroll is None or self.successfully_enrolled_c < max_enroll
+        ):
+            if max_enroll is not None:
+                remaining = max_enroll - self.successfully_enrolled_c
+                self.valid_courses = self.valid_courses[:remaining]
+            if self.valid_courses:
+                self.bulk_checkout()
+                self.valid_courses.clear()
         logger.info("Enrollment process completed")
         logger.info(
             f"Successfully Enrolled: {self.successfully_enrolled_c}\nAlready Enrolled: {self.already_enrolled_c}\nExpired: {self.expired_c}\nExcluded: {self.excluded_c}"
