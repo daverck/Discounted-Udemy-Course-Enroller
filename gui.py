@@ -360,7 +360,19 @@ if login_error:
                 logger.exception("Error in cookie login")
                 sg.popup_scrolled(e, title=f"Unknown Error {VERSION}")
 
-checkbox_lo = []
+toggle_btn_style = dict(
+    button_color=("#FFFFFF", "#2E3B4E"),
+    border_width=1,
+    font=("Helvetica", 8),
+    pad=((2, 4), (0, 6)),
+)
+
+checkbox_lo = [
+    [
+        sg.Button("Select All", key="sites_select_all", **toggle_btn_style),
+        sg.Button("Deselect All", key="sites_deselect_all", **toggle_btn_style),
+    ]
+]
 for key in scraper_dict:
     checkbox_lo.append(
         [
@@ -373,7 +385,12 @@ for key in scraper_dict:
         ]
     )
 
-categories_lo = []
+categories_lo = [
+    [
+        sg.Button("Select All", key="categories_select_all", **toggle_btn_style),
+        sg.Button("Deselect All", key="categories_deselect_all", **toggle_btn_style),
+    ]
+]
 categories_k = list(udemy.settings["categories"].keys())
 categories_v = list(udemy.settings["categories"].values())
 for index, _ in enumerate(udemy.settings["categories"]):
@@ -413,7 +430,12 @@ for index, _ in enumerate(udemy.settings["categories"]):
                 ]
             )
 
-languages_lo = []
+languages_lo = [
+    [
+        sg.Button("Select All", key="languages_select_all", **toggle_btn_style),
+        sg.Button("Deselect All", key="languages_deselect_all", **toggle_btn_style),
+    ]
+]
 languages_k = list(udemy.settings["languages"].keys())
 languages_v = list(udemy.settings["languages"].values())
 for index, _ in enumerate(udemy.settings["languages"]):
@@ -798,6 +820,24 @@ while True:
 
     elif event == "Discord":
         web(LINKS["discord"])
+
+    elif event in (
+        "sites_select_all",
+        "sites_deselect_all",
+        "languages_select_all",
+        "languages_deselect_all",
+        "categories_select_all",
+        "categories_deselect_all",
+    ):
+        target_map = {
+            "sites": list(scraper_dict.keys()),
+            "languages": languages_k,
+            "categories": categories_k,
+        }
+        group, action = event.split("_", 1)
+        checked = action == "select_all"
+        for item_key in target_map[group]:
+            main_window[item_key].update(value=checked)
 
     elif event == "Start" and main_window["main_col"].visible:
 
