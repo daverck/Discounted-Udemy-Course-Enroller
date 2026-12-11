@@ -6,7 +6,7 @@ from webbrowser import open as web
 
 import FreeSimpleGUI as sg
 
-from base import LINKS, VERSION, LoginException, Scraper, Udemy, scraper_dict, logger
+from base import LINKS, VERSION, LoginException, Scraper, Udemy, logger, scraper_dict
 from images import check_mark, icon
 
 sg.set_global_icon(icon)
@@ -54,42 +54,42 @@ sg.set_options(
     margins=(14, 12),
 )
 
-PRIMARY_BTN = dict(
-    button_color=("#FFFFFF", PALETTE["primary"]),
-    mouseover_colors=("#FFFFFF", PALETTE["primary_hover"]),
-    border_width=0,
-    font=FONT_BOLD,
-    pad=(6, 8),
-)
-SECONDARY_BTN = dict(
-    button_color=(PALETTE["text"], PALETTE["surface"]),
-    mouseover_colors=("#FFFFFF", PALETTE["surface_hover"]),
-    border_width=1,
-    font=FONT_BODY,
-    pad=(6, 8),
-)
-DANGER_BTN = dict(
-    button_color=("#FFFFFF", "#334155"),
-    mouseover_colors=("#FFFFFF", PALETTE["danger_hover"]),
-    border_width=0,
-    font=FONT_SMALL,
-    pad=(6, 4),
-)
-TOGGLE_BTN = dict(
-    button_color=(PALETTE["text"], PALETTE["surface"]),
-    mouseover_colors=("#FFFFFF", PALETTE["surface_hover"]),
-    border_width=1,
-    font=(FONT_FAMILY, 8),
-    pad=((2, 4), (0, 6)),
-)
-FRAME_STYLE = dict(
-    title_color=PALETTE["accent"],
-    font=FONT_SECTION,
-    border_width=1,
-    relief=sg.RELIEF_GROOVE,
-    title_location="nw",
-    pad=(6, 6),
-)
+PRIMARY_BTN = {
+    "button_color": ("#FFFFFF", PALETTE["primary"]),
+    "mouseover_colors": ("#FFFFFF", PALETTE["primary_hover"]),
+    "border_width": 0,
+    "font": FONT_BOLD,
+    "pad": (6, 8),
+}
+SECONDARY_BTN = {
+    "button_color": (PALETTE["text"], PALETTE["surface"]),
+    "mouseover_colors": ("#FFFFFF", PALETTE["surface_hover"]),
+    "border_width": 1,
+    "font": FONT_BODY,
+    "pad": (6, 8),
+}
+DANGER_BTN = {
+    "button_color": ("#FFFFFF", "#334155"),
+    "mouseover_colors": ("#FFFFFF", PALETTE["danger_hover"]),
+    "border_width": 0,
+    "font": FONT_SMALL,
+    "pad": (6, 4),
+}
+TOGGLE_BTN = {
+    "button_color": (PALETTE["text"], PALETTE["surface"]),
+    "mouseover_colors": ("#FFFFFF", PALETTE["surface_hover"]),
+    "border_width": 1,
+    "font": (FONT_FAMILY, 8),
+    "pad": ((2, 4), (0, 6)),
+}
+FRAME_STYLE = {
+    "title_color": PALETTE["accent"],
+    "font": FONT_SECTION,
+    "border_width": 1,
+    "relief": sg.RELIEF_GROOVE,
+    "title_location": "nw",
+    "pad": (6, 6),
+}
 
 
 def apply_pointer_cursors(window: sg.Window):
@@ -223,12 +223,12 @@ def scrape():
         e = traceback.format_exc()
 
         logger.exception(
-            f"Error during scraping/enrollment: {e}\nCourse: {str(udemy.course)}"
+            f"Error during scraping/enrollment: {e}\nCourse: {udemy.course!s}"
         )
 
         main_window.write_event_value(
             "Error",
-            e + f"\n\n{str(udemy.course)}" + f"|:|Error {VERSION}",
+            e + f"\n\n{udemy.course!s}" + f"|:|Error {VERSION}",
         )
 
 
@@ -691,7 +691,7 @@ rating_lo = [
             key="min_rating",
             size=(6, 1),
         ),
-        sg.Text("0.0 – 5.0", font=FONT_SMALL, text_color=PALETTE["muted"]),
+        sg.Text("0.0 - 5.0", font=FONT_SMALL, text_color=PALETTE["muted"]),
     ]
 ]
 
@@ -699,7 +699,7 @@ courses_last_updated_lo = [
     [
         sg.Text("Past", font=FONT_SMALL, text_color=PALETTE["muted"]),
         sg.Spin(
-            [i for i in range(1, 48)],
+            list(range(1, 48)),
             initial_value=udemy.settings["course_update_threshold_months"],
             key="course_update_threshold_months",
             size=(6, 1),
@@ -945,9 +945,6 @@ main_lo = [
         ),
     ],
 ]
-
-
-global main_window
 
 
 main_window = sg.Window(

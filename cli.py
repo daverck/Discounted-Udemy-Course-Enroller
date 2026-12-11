@@ -1,27 +1,27 @@
 import argparse
 import os
+import sys
 import threading
 import time
 import traceback
-import sys
 from datetime import datetime
 
+from rich import box
 from rich.console import Console
 from rich.layout import Layout
 from rich.live import Live
 from rich.panel import Panel
 from rich.progress import (
+    BarColumn,
     Progress,
     SpinnerColumn,
-    BarColumn,
     TextColumn,
     TimeRemainingColumn,
 )
 from rich.table import Table
 from rich.text import Text
-from rich import box
-from base import VERSION, LoginException, Scraper, Udemy, scraper_dict, logger
 
+from base import VERSION, LoginException, Scraper, Udemy, logger, scraper_dict
 
 console = Console()
 
@@ -369,7 +369,7 @@ if __name__ == "__main__":
 
         udemy.save_settings()
         console.print(f"[bold green]Logged in as {udemy.display_name}[/bold green]")
-        logger.info(f"Logged in")
+        logger.info("Logged in")
 
         user_dumb = udemy.is_user_dumb()
         if user_dumb:
@@ -378,7 +378,7 @@ if __name__ == "__main__":
                 "[yellow]You need to select at least one site, language, and category in the settings.[/yellow]"
             )
             console.input("\nPress Enter to exit...")
-            exit()
+            sys.exit(0)
 
         scraper = Scraper(udemy.sites)
 
@@ -434,7 +434,7 @@ if __name__ == "__main__":
                     "An unexpected error occurred", error=e, exit_program=False
                 )
         console.print(
-            Panel.fit(f"[bold blue]Enrollment Results[/bold blue]", border_style="cyan")
+            Panel.fit("[bold blue]Enrollment Results[/bold blue]", border_style="cyan")
         )
 
         table = Table(box=box.ROUNDED)

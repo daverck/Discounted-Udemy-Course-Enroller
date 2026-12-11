@@ -1,0 +1,10 @@
+[tool.ruff]
+target-version = "py311"
+exclude = ["images.py", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "PIE", "C4", "PLW", "PLR1722", "RUF"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

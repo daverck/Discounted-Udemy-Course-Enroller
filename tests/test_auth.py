@@ -349,11 +349,12 @@ class TestGracefulScraperFailure:
         import cli
 
         class FakeScraper:
-            rd_length = 0
-            rd_progress = 0
-            rd_done = False
-            rd_error = None
-            rd_data = []
+            def __init__(self):
+                self.rd_length = 0
+                self.rd_progress = 0
+                self.rd_done = False
+                self.rd_error = None
+                self.rd_data = []
 
             def rd(self):
                 self.rd_error = "Site returned 500"
@@ -376,11 +377,12 @@ class TestGracefulScraperFailure:
         import cli
 
         class EmptyScraper:
-            rd_length = 0
-            rd_progress = 0
-            rd_done = False
-            rd_error = None
-            rd_data = []
+            def __init__(self):
+                self.rd_length = 0
+                self.rd_progress = 0
+                self.rd_done = False
+                self.rd_error = None
+                self.rd_data = []
 
             def rd(self):
                 self.rd_length = 0

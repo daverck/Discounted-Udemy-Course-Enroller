@@ -7,9 +7,10 @@ import sys
 import threading
 import time
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from html import unescape
+from typing import ClassVar
 from urllib.parse import parse_qs, unquote, urlparse, urlsplit, urlunparse
 
 import cloudscraper
@@ -73,7 +74,6 @@ class LoginException(Exception):
         Exception (str): Exception Reason
     """
 
-    pass
 
 
 def resource_path(relative_path):
@@ -83,7 +83,7 @@ def resource_path(relative_path):
 
 
 class Course:
-    def __init__(self, title: str, url: str, site: str = None):
+    def __init__(self, title: str, url: str, site: str | None = None):
         self.title = title
         self.site = site
         self.url = None
@@ -154,7 +154,7 @@ class Course:
     def __str__(self):
         return f"{self.title} - {self.url}"
 
-    CATEGORY_SLUG_MAP = {
+    CATEGORY_SLUG_MAP: ClassVar[dict[str, str]] = {
         "business": "Business",
         "design": "Design",
         "development": "Development",
@@ -205,7 +205,7 @@ class Course:
         except Exception as e:
             traceback.print_exc()
             self.is_valid = False
-            self.error = f"Error parsing course metadata: {str(e)}"
+            self.error = f"Error parsing course metadata: {e!s}"
 
     def __eq__(self, other):
         if not isinstance(other, Course):
@@ -223,10 +223,12 @@ class Scraper:
 
     def __init__(
         self,
-        site_to_scrape: list = list(scraper_dict.keys()),
+        site_to_scrape: list | None = None,
         debug: bool = False,
     ):
-        self.sites = site_to_scrape
+        self.sites = (
+            list(scraper_dict.keys()) if site_to_scrape is None else site_to_scrape
+        )
         self.debug = debug
         for site in self.sites:
             code_name = scraper_dict[site]
@@ -268,18 +270,18 @@ class Scraper:
         course = Course(title, link)
         target.append(course)
 
-    def fetch_page(self, url: str, headers: dict = None) -> requests.Response:
+    def fetch_page(self, url: str, headers: dict | None = None) -> requests.Response:
         for _ in range(3):
             try:
                 return requests.get(url, headers=headers, timeout=(30, 30))
             except requests.exceptions.ConnectionError as e:
-                logger.error(f"Connection error occurred: {url} - {str(e)}")
+                logger.error(f"Connection error occurred: {url} - {e!s}")
                 time.sleep(3.5)
             except requests.exceptions.Timeout as e:
-                logger.error(f"Timeout error occurred: {url} - {str(e)}")
+                logger.error(f"Timeout error occurred: {url} - {e!s}")
                 time.sleep(3.5)
             except requests.exceptions.SSLError as e:
-                logger.error(f"SSL error occurred: {url} - {str(e)}")
+                logger.error(f"SSL error occurred: {url} - {e!s}")
                 time.sleep(3.5)
     def parse_html(self, content: str):
         return bs(content, "lxml")
@@ -557,7 +559,7 @@ class Scraper:
                     for item in content:
                         title = unescape(item["title"]["rendered"])
                         title = (
-                            title.replace("–", "-")
+                            title.replace("\u2013", "-")
                             .strip()
                             .removesuffix("- (Free Course)")
                             .strip()
@@ -583,7 +585,7 @@ class Scraper:
                 future_page = [
                     executor.submit(
                         requests.post,
-                        f"https://courson.xyz/load-more-coupons",
+                        "https://courson.xyz/load-more-coupons",
                         json={"filters": {}, "offset": (page - 1) * 30},
                     )
                     for page in range(1, 11)
@@ -644,7 +646,7 @@ class Udemy:
         content = str(content)
 
         with open("log.txt", "a", encoding="utf-8") as f:
-            if kargs.get("end") == None:
+            if kargs.get("end") is None:
                 f.write(content + "\n")
             else:
                 f.write(content)
@@ -658,11 +660,11 @@ class Udemy:
 
     def get_date_from_utc(self, d: str):
         utc_dt = datetime.strptime(d, "%Y-%m-%dT%H:%M:%SZ")
-        dt = utc_dt.replace(tzinfo=timezone.utc).astimezone(tz=None)
+        dt = utc_dt.replace(tzinfo=UTC).astimezone(tz=None)
         return dt.strftime("%B %d, %Y")
 
     def get_now_to_utc(self):
-        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def load_settings(self):
         settings_file = get_user_data_path(f"duce-{self.interface}-settings.json")
@@ -713,7 +715,7 @@ class Udemy:
         v1_parts.extend([0] * (max_length - len(v1_parts)))
         v2_parts.extend([0] * (max_length - len(v2_parts)))
 
-        for v1, v2 in zip(v1_parts, v2_parts):
+        for v1, v2 in zip(v1_parts, v2_parts, strict=True):
             if v1 < v2:
                 return -1
             elif v1 > v2:
@@ -796,7 +798,7 @@ class Udemy:
         unquoted = text.strip('"').strip("'")
         if os.path.isfile(unquoted):
             try:
-                with open(unquoted, "r", encoding="utf-8") as f:
+                with open(unquoted, encoding="utf-8") as f:
                     text = f.read().strip()
             except OSError as e:
                 raise LoginException(f"Could not read cookie file: {e}") from e
@@ -805,7 +807,7 @@ class Udemy:
             raise LoginException("Cookie file is empty")
 
         # 1. JSON object or array
-        if text.startswith("{") or text.startswith("["):
+        if text.startswith(("{", "[")):
             try:
                 parsed = json.loads(text)
             except json.JSONDecodeError as e:
@@ -837,10 +839,10 @@ class Udemy:
         # 2. Netscape cookies.txt format (tab-separated, 7 columns)
         netscape_cookies: dict[str, str] = {}
         for line in text.splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
                 continue
-            parts = line.split("\t")
+            parts = stripped.split("\t")
             if len(parts) >= 7:
                 domain, _, _, _, _, name, value = parts[:7]
                 if "udemy.com" in domain.lower() and name:
@@ -862,10 +864,10 @@ class Udemy:
         ):
             cookies = {}
             for pair in header_text.split(";"):
-                pair = pair.strip()
-                if not pair or "=" not in pair:
+                item = pair.strip()
+                if not item or "=" not in item:
                     continue
-                name, value = pair.split("=", 1)
+                name, value = item.split("=", 1)
                 name = name.strip()
                 value = value.strip()
                 if name:
@@ -896,7 +898,7 @@ class Udemy:
         self.cookie_dict = cleaned
         self.cookie_jar = requests.utils.cookiejar_from_dict(cleaned)
 
-    def fetch_cookies(self, browser: str = None):
+    def fetch_cookies(self, browser: str | None = None):
         """Get Udemy cookies from installed browsers via rookiepy.
 
         Tries browsers individually so encryption/permission errors (such as
@@ -1073,9 +1075,9 @@ class Udemy:
             )
             try:
                 r = r.json()
-            except requests.exceptions.JSONDecodeError:
+            except requests.exceptions.JSONDecodeError as e:
                 logger.error(r.text)
-                raise Exception("JSON Decode Error in get_enrolled_courses")
+                raise Exception("JSON Decode Error in get_enrolled_courses") from e
             for course in r["results"]:
                 slug = course["url"].split("/")[2]
                 if slug == "draft":
@@ -1090,11 +1092,7 @@ class Udemy:
         """Check if the course title contains any excluded keywords"""
         title = self.course.title
         title_words = title.casefold().split()
-        for word in title_words:
-            word = word.casefold()
-            if word in self.title_exclude:
-                return True
-        return False
+        return any(word in self.title_exclude for word in title_words)
 
     def is_instructor_excluded(self) -> bool:
         """Check if the course instructor is in the excluded list"""
@@ -1207,7 +1205,7 @@ class Udemy:
         self.is_course_excluded()
 
     def check_course(self):
-        if self.course.price != None:
+        if self.course.price is not None:
             return
         url = f"https://www.udemy.com/api-2.0/course-landing-components/{self.course.course_id}/me/?components=purchase"
         if self.course.coupon_code:
@@ -1246,9 +1244,10 @@ class Udemy:
     def save_course(self):
         if self.settings["save_txt"]:
             try:
-                self.txt_file.write(f"{str(self.course)}\n")
-                self.txt_file.flush()
-                os.fsync(self.txt_file.fileno())
+                with open(self.txt_file_path, "a", encoding="utf-8") as f:
+                    f.write(f"{self.course}\n")
+                    f.flush()
+                    os.fsync(f.fileno())
             except Exception as e:
                 logger.exception(f"Error writing course to file: {e}")
 
@@ -1263,7 +1262,7 @@ class Udemy:
 
     def start_new_enroll(
         self,
-        max_enroll: int = None,
+        max_enroll: int | None = None,
     ):  # no queue, bulk checkout - Now filters courses first, Experimental
         """Filters scraped courses based on validity, settings, and coupon status.
 
@@ -1295,7 +1294,7 @@ class Udemy:
             )  # Update processing counter for UI thread
 
             logger.info(
-                f"Processing course {index + 1} / {self.total_courses}: {str(self.course)}"
+                f"Processing course {index + 1} / {self.total_courses}: {self.course!s}"
             )
             if self.is_already_enrolled():
                 logger.info(
@@ -1382,9 +1381,9 @@ class Udemy:
     def setup_txt_file(self):
         if self.settings["save_txt"]:
             os.makedirs("Courses/", exist_ok=True)
-            self.txt_file = open(
-                f"Courses/{time.strftime('%Y-%m-%d--%H-%M')}.txt", "w", encoding="utf-8"
-            )
+            self.txt_file_path = f"Courses/{time.strftime('%Y-%m-%d--%H-%M')}.txt"
+            with open(self.txt_file_path, "w", encoding="utf-8"):
+                pass
 
     def bulk_checkout(self):
         logger.info("Enrolling in courses...")
@@ -1445,7 +1444,7 @@ class Udemy:
         if not _current_csrf():
             self.client.get("https://www.udemy.com/payment/checkout/", headers=headers)
 
-        for _ in range(0, 3):
+        for _ in range(3):
             csrf_token = _current_csrf()
             if csrf_token:
                 headers["X-CSRF-Token"] = csrf_token
@@ -1461,7 +1460,7 @@ class Udemy:
                         "Something really bad happened during bulk checkout, Please report this to the developer"
                     )
                     logger.error(r.text)
-                    exit()
+                    sys.exit(1)
                 if status_code == 504:
                     r = {"status": "succeeded", "message": "Request Timeout"}
                 else:
@@ -1499,10 +1498,9 @@ class Udemy:
             self.client.get("https://www.udemy.com/payment/checkout/", headers=headers)
             time.sleep(5 + _)
 
-        else:
-            logger.error(r)
-            logger.error(payload)
-            raise Exception("Bulk checkout failed")
+        logger.error(r)
+        logger.error(payload)
+        raise Exception("Bulk checkout failed")
 
     def free_checkout(self):
         self.client.get(
