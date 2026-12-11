@@ -17,13 +17,54 @@ Everything you need can be on the website: https://techtanic.github.io/duce/
 
 ## Key Features
 
-- Beautiful GUI
-- One click login using Browser cookies.(Supports major browsers)
-- One click to add all available courses with coupons to your udemy account
-- Uses popular sites for coupons
-- Many more features
-- CLI version available for automation
-- Advanced filters
+- Modern dark-themed GUI with non-blocking login and Select All / Deselect All filter controls
+- Login via browser cookies (`rookiepy`) or pasted Udemy cookies / `access_token` + `client_id`
+- One click to enroll in available discounted/free Udemy courses
+- Supports multiple coupon sites with graceful failure handling
+- CLI version with `--max-enroll` support for safe testing and automation
+- Advanced filters (categories across all Udemy account locales, languages, rating, last updated, excluded instructors/keywords)
+
+## Authentication (Cookie / Token Login)
+
+Udemy has disabled traditional email/password login in favor of passwordless authentication. DUCE supports two ways to sign in:
+
+### 1. Cookie / Token Login (Recommended)
+1. Sign in to `https://www.udemy.com` in your browser.
+2. Open DevTools (`F12`) -> **Application** -> **Cookies** -> `https://www.udemy.com`.
+3. Copy your **`access_token`** and **`client_id`** cookie values (both are required by Udemy for checkout).
+4. Paste them when prompted in the CLI or GUI — DUCE saves them to your local `duce-cli-settings.json` / `duce-gui-settings.json` (both gitignored) for future runs.
+
+You can also paste any of the following formats directly:
+- Full HTTP `Cookie:` header string
+- Cookie-Editor / EditThisCookie JSON export
+- Path to a Netscape `cookies.txt` file
+- Environment variables (CLI): `UDEMY_COOKIES`, or `UDEMY_ACCESS_TOKEN` + `UDEMY_CLIENT_ID`
+
+### 2. Browser Cookies (`rookiepy`)
+- Works out of the box with **Firefox**.
+- **Windows Chrome / Edge v130+ Note**: Chromium's App-Bound Encryption blocks cookie decryption unless the terminal/app is run as **Administrator**. If you don't want to run as Admin, use Firefox or Cookie / Token Login above.
+
+## Running from Source
+
+```bash
+pip install -r requirements.txt
+
+# Run CLI
+python cli.py
+
+# Run CLI capped to N new enrollments (skips already-enrolled/excluded/expired)
+python cli.py --max-enroll 5
+
+# Run GUI
+python gui.py
+```
+
+### Tests & Linting
+
+```bash
+python -m pytest -v
+ruff check .
+```
 
 # Downloads
 
