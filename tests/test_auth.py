@@ -342,3 +342,58 @@ class TestGuiSettingsDefaults:
         assert "cookies" in u.settings
         assert u.settings["cookies"] == {}
         assert settings_path.exists()
+
+
+class TestGracefulScraperFailure:
+    def test_failed_scraper_is_skipped_without_exiting(self, monkeypatch):
+        import cli
+
+        class FakeScraper:
+            rd_length = 0
+            rd_progress = 0
+            rd_done = False
+            rd_error = None
+            rd_data = []
+
+            def rd(self):
+                self.rd_error = "Site returned 500"
+                self.rd_length = -1
+                self.rd_done = True
+
+        fake_progress = MagicMock()
+        fake_progress.add_task.return_value = 1
+
+        fake_udemy = SimpleNamespace(progress=fake_progress, failed_scrapers=[])
+        monkeypatch.setattr(cli, "udemy", fake_udemy, raising=False)
+        monkeypatch.setattr(cli, "scraper", FakeScraper(), raising=False)
+
+        cli.create_scraping_thread("Real Discount")
+
+        assert fake_udemy.failed_scrapers == ["Real Discount"]
+        fake_progress.stop_task.assert_called_once_with(1)
+
+    def test_empty_scraper_finishes_without_hanging(self, monkeypatch):
+        import cli
+
+        class EmptyScraper:
+            rd_length = 0
+            rd_progress = 0
+            rd_done = False
+            rd_error = None
+            rd_data = []
+
+            def rd(self):
+                self.rd_length = 0
+                self.rd_done = True
+
+        fake_progress = MagicMock()
+        fake_progress.add_task.return_value = 2
+
+        fake_udemy = SimpleNamespace(progress=fake_progress, failed_scrapers=[])
+        monkeypatch.setattr(cli, "udemy", fake_udemy, raising=False)
+        monkeypatch.setattr(cli, "scraper", EmptyScraper(), raising=False)
+
+        cli.create_scraping_thread("Real Discount")
+
+        assert fake_udemy.failed_scrapers == []
+        fake_progress.update.assert_called_with(2, completed=1, total=1)

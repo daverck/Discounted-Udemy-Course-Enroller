@@ -50,10 +50,15 @@ def create_scraping_thread(site: str):
 
     try:
         threading.Thread(target=getattr(scraper, code_name), daemon=True).start()
-        while getattr(scraper, f"{code_name}_length") == 0:
+        while (
+            getattr(scraper, f"{code_name}_length") == 0
+            and not getattr(scraper, f"{code_name}_done")
+            and not getattr(scraper, f"{code_name}_error")
+        ):
             time.sleep(0.1)
-        if getattr(scraper, f"{code_name}_length") == -1:
-
+        if getattr(scraper, f"{code_name}_length") == -1 or getattr(
+            scraper, f"{code_name}_error"
+        ):
             raise Exception(f"Error in: {site}")
         main_window[f"p{site}"].update(0, max=getattr(scraper, f"{code_name}_length"))
         while not getattr(scraper, f"{code_name}_done") and not getattr(
