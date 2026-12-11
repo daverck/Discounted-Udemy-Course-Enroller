@@ -58,6 +58,9 @@ python cli.py --max-enroll 5
 # Force-refresh the 24h local enrolled-courses cache from Udemy
 python cli.py --refresh-enrolled
 
+# Customize anti-ban delay between Udemy course checks (default: 1.5s +/-25% jitter, with automatic HTTP 429 Retry-After backoff)
+python cli.py --delay 2.0
+
 # Run GUI
 python gui.py
 ```

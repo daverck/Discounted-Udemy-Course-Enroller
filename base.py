@@ -2,6 +2,7 @@ import concurrent
 import inspect
 import json
 import os
+import random
 import re
 import sys
 import threading
@@ -9,6 +10,7 @@ import time
 import traceback
 from datetime import UTC, datetime
 from decimal import Decimal
+from email.utils import parsedate_to_datetime
 from html import unescape
 from typing import ClassVar
 from urllib.parse import parse_qs, unquote, urlparse, urlsplit, urlunparse
@@ -73,6 +75,10 @@ class LoginException(Exception):
     Args:
         Exception (str): Exception Reason
     """
+
+
+class RateLimitException(Exception):
+    """Raised when Udemy continues returning HTTP 429 after retries."""
 
 
 
@@ -638,6 +644,7 @@ class Udemy:
         self.amount_saved_c = Decimal(0)
 
         self.course: Course = None
+        self.request_delay: float = 1.5
 
         # Log program start
         logger.info(f"Program started - {self.interface} mode")
@@ -685,6 +692,9 @@ class Udemy:
         # v2.2
         if "course_update_threshold_months" not in self.settings:
             self.settings["course_update_threshold_months"] = 24  # 2 years
+        if "request_delay" not in self.settings:
+            self.settings["request_delay"] = 1.5
+        self.request_delay = max(0.0, float(self.settings["request_delay"]))
 
         # v2.3.3
 
@@ -1138,6 +1148,77 @@ class Udemy:
         except OSError as e:
             logger.warning(f"Could not save enrolled courses cache: {e}")
 
+    @staticmethod
+    def _parse_retry_after(header_value: str | None, attempt: int) -> float:
+        """Parse Retry-After header (seconds or HTTP-date) with safe clamping and jitter."""
+        wait_seconds: float | None = None
+        if header_value:
+            text = str(header_value).strip()
+            try:
+                wait_seconds = float(text)
+            except ValueError:
+                try:
+                    retry_dt = parsedate_to_datetime(text)
+                    if retry_dt.tzinfo is None:
+                        retry_dt = retry_dt.replace(tzinfo=UTC)
+                    wait_seconds = (retry_dt - datetime.now(UTC)).total_seconds()
+                except (TypeError, ValueError):
+                    wait_seconds = None
+
+        if wait_seconds is None:
+            wait_seconds = float(10 * (2**attempt))
+
+        clamped = min(max(wait_seconds, 5.0), 300.0)
+        return clamped + random.uniform(0.5, 2.0)
+
+    def _sleep_with_jitter(self, base_delay: float | None = None) -> float:
+        """Sleep for base_delay +/- 25% random jitter; returns actual seconds slept."""
+        delay = self.request_delay if base_delay is None else base_delay
+        if delay <= 0:
+            return 0.0
+        actual = delay * random.uniform(0.75, 1.25)
+        time.sleep(actual)
+        return actual
+
+    def _udemy_request(
+        self, method: str, url: str, max_retries: int = 3, **kwargs
+    ) -> requests.Response:
+        """Execute a Udemy HTTP request with graceful HTTP 429 / Retry-After backoff."""
+        method_upper = method.upper()
+        for attempt in range(max_retries + 1):
+            if method_upper == "GET":
+                response = self.client.get(url, **kwargs)
+            elif method_upper == "POST":
+                response = self.client.post(url, **kwargs)
+            else:
+                response = self.client.request(method_upper, url, **kwargs)
+
+            headers = getattr(response, "headers", None)
+            retry_after = None
+            if hasattr(headers, "get"):
+                candidate = headers.get("retry-after") or headers.get("Retry-After")
+                if isinstance(candidate, (str, int, float)):
+                    retry_after = candidate
+            status_code = getattr(response, "status_code", None)
+            if status_code != 429 and not retry_after:
+                return response
+
+            if attempt >= max_retries:
+                logger.error(
+                    f"Rate limited by Udemy on {url} (HTTP {status_code}) after {max_retries} retries."
+                )
+                raise RateLimitException(
+                    f"Rate limited by Udemy (HTTP {status_code}). Wait a few minutes or increase --delay."
+                )
+
+            wait_seconds = self._parse_retry_after(retry_after, attempt)
+            logger.warning(
+                f"Rate limited by Udemy (HTTP {status_code}). Waiting {wait_seconds:.1f}s before retry {attempt + 1}/{max_retries}..."
+            )
+            time.sleep(wait_seconds)
+
+        raise RateLimitException("Rate limited by Udemy.")
+
     def get_enrolled_courses(self, force_refresh: bool = False):
         """Get enrolled courses, using the 24h local cache unless force_refresh is True.
 
@@ -1153,9 +1234,7 @@ class Udemy:
         next_page = "https://www.udemy.com/api-2.0/users/me/subscribed-courses/?ordering=-enroll_time&fields[course]=enrollment_time,url&page_size=100"
         courses = {}
         while next_page:
-            r = self.client.get(
-                next_page,
-            )
+            r = self._udemy_request("GET", next_page)
             try:
                 r = r.json()
             except requests.exceptions.JSONDecodeError as e:
@@ -1253,7 +1332,10 @@ class Udemy:
         r = None
         for _ in range(3):
             try:
-                r = self.client.get(url)
+                r = self._udemy_request("GET", url)
+                break
+            except RateLimitException:
+                raise
             except requests.exceptions.ConnectionError:
                 r = None
                 continue
@@ -1297,9 +1379,11 @@ class Udemy:
         logger.debug(f"Checking course: {url}")
         for _ in range(3):
             try:
-                r = self.client.get(url)
+                r = self._udemy_request("GET", url)
                 r = r.json()
                 break
+            except RateLimitException:
+                raise
             except requests.exceptions.ConnectionError:
                 r = None
             except Exception as e:
@@ -1364,6 +1448,7 @@ class Udemy:
         self.valid_courses: list[Course] = []
         self.total_courses_processed = 0  # Track progress for UI display
         self.checkout_batch_size = min(5, max_enroll) if max_enroll is not None else 5
+        udemy_requests_made = 0
 
         for index, current_course in enumerate(courses):
             if max_enroll is not None and self.successfully_enrolled_c >= max_enroll:
@@ -1386,6 +1471,9 @@ class Udemy:
                 )
                 self.already_enrolled_c += 1
             else:
+                if udemy_requests_made > 0:
+                    self._sleep_with_jitter()
+                udemy_requests_made += 1
                 self.get_course_id()
                 if not self.course.is_valid:
                     logger.error(f"Invalid: {self.course.error}")
@@ -1531,25 +1619,22 @@ class Udemy:
             )
 
         if not _current_csrf():
-            self.client.get("https://www.udemy.com/payment/checkout/", headers=headers)
+            self._udemy_request(
+                "GET", "https://www.udemy.com/payment/checkout/", headers=headers
+            )
 
         for _ in range(3):
             csrf_token = _current_csrf()
             if csrf_token:
                 headers["X-CSRF-Token"] = csrf_token
-            r = self.client.post(
+            r = self._udemy_request(
+                "POST",
                 "https://www.udemy.com/payment/checkout-submit/",
                 json=payload,
                 headers=headers,
             )
             status_code = r.status_code
             try:
-                if r.headers.get("retry-after"):
-                    logger.error(
-                        "Something really bad happened during bulk checkout, Please report this to the developer"
-                    )
-                    logger.error(r.text)
-                    sys.exit(1)
                 if status_code == 504:
                     r = {"status": "succeeded", "message": "Request Timeout"}
                 else:
@@ -1585,7 +1670,9 @@ class Udemy:
                     "Udemy requires both 'access_token' and 'client_id' cookies for checkout."
                 )
             logger.error(f"Bulk checkout failed {_+1}: {r}, Retrying...")
-            self.client.get("https://www.udemy.com/payment/checkout/", headers=headers)
+            self._udemy_request(
+                "GET", "https://www.udemy.com/payment/checkout/", headers=headers
+            )
             time.sleep(5 + _)
 
         logger.error(r)
@@ -1593,21 +1680,14 @@ class Udemy:
         raise Exception("Bulk checkout failed")
 
     def free_checkout(self):
-        self.client.get(
-            f"https://www.udemy.com/course/subscribe/?courseId={self.course.course_id}"
+        self._udemy_request(
+            "GET",
+            f"https://www.udemy.com/course/subscribe/?courseId={self.course.course_id}",
         )
-        r = self.client.get(
-            f"https://www.udemy.com/api-2.0/users/me/subscribed-courses/{self.course.course_id}/?fields%5Bcourse%5D=%40default%2Cbuyable_object_type%2Cprimary_subcategory%2Cis_private"
+        r = self._udemy_request(
+            "GET",
+            f"https://www.udemy.com/api-2.0/users/me/subscribed-courses/{self.course.course_id}/?fields%5Bcourse%5D=%40default%2Cbuyable_object_type%2Cprimary_subcategory%2Cis_private",
         )
-
-        if r.headers.get("retry-after"):
-            logger.error(
-                "Something really bad happened during free checkout, Please report this to the developer"
-            )
-            logger.error(r.text)
-            raise Exception(
-                "Something really bad happened during free checkout, Please report this to the developer"
-            )
         if r.status_code == 503:
             logger.error(r.text)
             self.course.status = True

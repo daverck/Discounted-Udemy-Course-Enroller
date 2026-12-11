@@ -708,6 +708,18 @@ courses_last_updated_lo = [
     ]
 ]
 
+request_delay_lo = [
+    [
+        sg.Spin(
+            [i * 0.5 for i in range(21)],
+            initial_value=udemy.settings.get("request_delay", 1.5),
+            key="request_delay",
+            size=(6, 1),
+        ),
+        sg.Text("sec (+/-25% jitter)", font=FONT_SMALL, text_color=PALETTE["muted"]),
+    ]
+]
+
 
 advanced_tab = [
     [
@@ -736,6 +748,15 @@ advanced_tab = [
             "Course Last Updated",
             courses_last_updated_lo,
             key="f_course_last_updated",
+            expand_x=True,
+            **FRAME_STYLE,
+        ),
+    ],
+    [
+        sg.Frame(
+            "Request Delay (Anti-Ban)",
+            request_delay_lo,
+            key="f_request_delay",
             expand_x=True,
             **FRAME_STYLE,
         ),
@@ -1051,6 +1072,8 @@ try:
             udemy.settings["course_update_threshold_months"] = int(
                 values["course_update_threshold_months"]
             )
+            udemy.settings["request_delay"] = max(0.0, float(values["request_delay"]))
+            udemy.request_delay = udemy.settings["request_delay"]
             udemy.settings["save_txt"] = values["save_txt"]
             udemy.settings["discounted_only"] = values["discounted_only"]
             udemy.save_settings()

@@ -64,5 +64,6 @@
     "save_txt": true,
     "discounted_only": false,
     "use_browser_cookies": false,
-    "course_update_threshold_months": 24
+    "course_update_threshold_months": 24,
+    "request_delay": 1.5
 }

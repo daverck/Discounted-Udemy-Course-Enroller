@@ -21,7 +21,15 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
-from base import VERSION, LoginException, Scraper, Udemy, logger, scraper_dict
+from base import (
+    VERSION,
+    LoginException,
+    RateLimitException,
+    Scraper,
+    Udemy,
+    logger,
+    scraper_dict,
+)
 
 console = Console()
 
@@ -239,9 +247,17 @@ def parse_args():
         action="store_true",
         help="Bypass the 24h local enrolled-courses cache and fetch the full list from Udemy.",
     )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=None,
+        help="Base delay in seconds (+/-25%% random jitter) between Udemy course checks (default: 1.5, 0 to disable).",
+    )
     args = parser.parse_args()
     if args.max_enroll is not None and args.max_enroll <= 0:
         parser.error("--max-enroll must be a positive integer")
+    if args.delay is not None and args.delay < 0:
+        parser.error("--delay must be >= 0")
     return args
 
 
@@ -251,6 +267,8 @@ if __name__ == "__main__":
         logger.info("Starting CLI application")
         udemy = Udemy("cli")
         udemy.load_settings()
+        if args.delay is not None:
+            udemy.request_delay = args.delay
         login_title, main_title = udemy.check_for_update()
 
         console.print(
@@ -436,6 +454,9 @@ if __name__ == "__main__":
                 udemy.start_new_enroll(max_enroll=args.max_enroll)
             except KeyboardInterrupt:
                 console.print("[bold yellow]Process interrupted by user[/bold yellow]")
+            except RateLimitException as e:
+                logger.error(f"Rate limit reached: {e}")
+                console.print(f"[bold yellow]Rate limited by Udemy:[/bold yellow] {e}")
             except Exception as e:
                 handle_error(
                     "An unexpected error occurred", error=e, exit_program=False
