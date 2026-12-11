@@ -55,6 +55,9 @@ python cli.py
 # Run CLI capped to N new enrollments (skips already-enrolled/excluded/expired)
 python cli.py --max-enroll 5
 
+# Force-refresh the 24h local enrolled-courses cache from Udemy
+python cli.py --refresh-enrolled
+
 # Run GUI
 python gui.py
 ```

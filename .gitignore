@@ -11,6 +11,7 @@ duce.py
 gui-test.py
 duce-gui-settings.json
 duce-cli-settings.json
+duce-enrolled-cache.json
 *.log
 .venv/
 .pytest_cache/

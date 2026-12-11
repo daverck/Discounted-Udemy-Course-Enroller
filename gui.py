@@ -103,7 +103,7 @@ def update_enrolled_courses():
     while True:
         logger.debug(f"Enrolled courses count: {len(udemy.enrolled_courses)}")
         new_menu = [
-            ["Help", ["Support", "Github", "Discord"]],
+            ["Help", ["Refresh Enrolled Cache", "---", "Support", "Github", "Discord"]],
             [f"Total Courses: {len(udemy.enrolled_courses)}"],
         ]
         main_window.write_event_value("Update-Menu", new_menu)
@@ -980,6 +980,34 @@ try:
             udemy.settings["cookies"] = {}
             udemy.save_settings()
             break
+
+        elif event == "Refresh Enrolled Cache":
+
+            def _refresh_cache():
+                try:
+                    udemy.get_enrolled_courses(force_refresh=True)
+                    new_menu = [
+                        [
+                            "Help",
+                            [
+                                "Refresh Enrolled Cache",
+                                "---",
+                                "Support",
+                                "Github",
+                                "Discord",
+                            ],
+                        ],
+                        [f"Total Courses: {len(udemy.enrolled_courses)}"],
+                    ]
+                    main_window.write_event_value("Update-Menu", new_menu)
+                except Exception:
+                    e = traceback.format_exc()
+                    logger.exception("Error refreshing enrolled courses cache")
+                    main_window.write_event_value(
+                        "Error", f"{e}|:|Cache Refresh Error {VERSION}"
+                    )
+
+            threading.Thread(target=_refresh_cache, daemon=True).start()
 
         elif event == "Support":
             web(LINKS["support"])

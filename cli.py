@@ -234,6 +234,11 @@ def parse_args():
         default=None,
         help="Stop after enrolling in N new courses (already enrolled, excluded, and expired courses do not count).",
     )
+    parser.add_argument(
+        "--refresh-enrolled",
+        action="store_true",
+        help="Bypass the 24h local enrolled-courses cache and fetch the full list from Udemy.",
+    )
     args = parser.parse_args()
     if args.max_enroll is not None and args.max_enroll <= 0:
         parser.error("--max-enroll must be a positive integer")
@@ -344,8 +349,10 @@ if __name__ == "__main__":
                 logger.info(f"Trying to login using {login_method}")
                 console.print(f"[cyan]Trying to login using {login_method}...[/cyan]")
 
-                with console.status("[cyan]Getting Enrolled Courses...[/cyan]"):
-                    udemy.get_session_info()
+                with console.status("[cyan]Loading Enrolled Courses...[/cyan]"):
+                    udemy.get_session_info(
+                        force_refresh_enrolled=args.refresh_enrolled
+                    )
 
                 if login_method in ("Pasted Cookies", "Saved Cookies", "Environment Cookies"):
                     udemy.settings["cookies"] = {

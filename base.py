@@ -767,7 +767,10 @@ class Udemy:
         "librewolf",
     )
 
-    AUTH_COOKIE_NAMES = ("access_token", "dj_session_id")
+    AUTH_COOKIE_NAMES: ClassVar[tuple[str, ...]] = ("access_token", "dj_session_id")
+    ENROLLED_CACHE_VERSION: ClassVar[int] = 1
+    ENROLLED_CACHE_TTL_HOURS: ClassVar[int] = 24
+    ENROLLED_CACHE_FILENAME: ClassVar[str] = "duce-enrolled-cache.json"
 
     def make_cookies(self, client_id: str, access_token: str, csrf_token: str = ""):
         cookies = {}
@@ -977,7 +980,7 @@ class Udemy:
             "www.udemy.com or paste your Udemy access_token / cookies."
         )
 
-    def get_session_info(self):
+    def get_session_info(self, force_refresh_enrolled: bool = False):
         """Get Session info
         Sets Client Session, currency and name
         """
@@ -1034,7 +1037,9 @@ class Udemy:
         if refreshed_csrf:
             self.cookie_dict["csrftoken"] = refreshed_csrf
 
-        self.display_name: str = data["header"]["user"]["display_name"]
+        user_info = data["header"]["user"]
+        self.display_name: str = user_info["display_name"]
+        self.user_id = user_info.get("id") or self.display_name
         r = s.get(
             "https://www.udemy.com/api-2.0/shopping-carts/me/",
             headers=headers,
@@ -1058,15 +1063,93 @@ class Udemy:
         s.keep_alive = False
         self.client = s
         logger.info("Session info retrieved")
-        self.get_enrolled_courses()
+        self.get_enrolled_courses(force_refresh=force_refresh_enrolled)
 
-    def get_enrolled_courses(self):
-        """Get enrolled courses
-        Sets enrolled_courses
+    def _get_enrolled_cache_path(self) -> str:
+        return get_user_data_path(self.ENROLLED_CACHE_FILENAME)
 
-        {slug:enrollment_time}
+    def load_enrolled_courses_cache(self) -> dict[str, str] | None:
+        """Load enrolled courses from local cache if valid, fresh, and matching user."""
+        cache_path = self._get_enrolled_cache_path()
+        if not os.path.isfile(cache_path):
+            return None
+
+        try:
+            with open(cache_path, encoding="utf-8") as f:
+                payload = json.load(f)
+        except (OSError, ValueError) as e:
+            logger.warning(f"Failed to read enrolled courses cache ({e}); refreshing")
+            return None
+
+        if not isinstance(payload, dict):
+            return None
+        if payload.get("version") != self.ENROLLED_CACHE_VERSION:
+            logger.info("Enrolled courses cache version mismatch; refreshing")
+            return None
+
+        expected_user = getattr(self, "user_id", None) or getattr(
+            self, "display_name", None
+        )
+        if expected_user is not None and payload.get("user_id") != expected_user:
+            logger.info("Enrolled courses cache belongs to another user; refreshing")
+            return None
+
+        updated_at_raw = payload.get("updated_at")
+        courses = payload.get("courses")
+        if not isinstance(updated_at_raw, str) or not isinstance(courses, dict):
+            logger.warning("Enrolled courses cache has invalid structure; refreshing")
+            return None
+
+        try:
+            updated_at = datetime.strptime(
+                updated_at_raw, "%Y-%m-%dT%H:%M:%SZ"
+            ).replace(tzinfo=UTC)
+        except ValueError:
+            logger.warning("Enrolled courses cache has invalid timestamp; refreshing")
+            return None
+
+        age_seconds = (datetime.now(UTC) - updated_at).total_seconds()
+        if age_seconds < 0 or age_seconds > self.ENROLLED_CACHE_TTL_HOURS * 3600:
+            logger.info(
+                f"Enrolled courses cache expired ({age_seconds / 3600:.1f}h old); refreshing"
+            )
+            return None
+
+        logger.info(
+            f"Loaded {len(courses)} enrolled courses from cache ({age_seconds / 3600:.1f}h old)"
+        )
+        return courses
+
+    def save_enrolled_courses_cache(self) -> None:
+        """Persist self.enrolled_courses to disk atomically."""
+        cache_path = self._get_enrolled_cache_path()
+        user_id = getattr(self, "user_id", None) or getattr(self, "display_name", None)
+        payload = {
+            "version": self.ENROLLED_CACHE_VERSION,
+            "user_id": user_id,
+            "updated_at": self.get_now_to_utc(),
+            "courses": getattr(self, "enrolled_courses", {}),
+        }
+        tmp_path = f"{cache_path}.tmp"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            os.replace(tmp_path, cache_path)
+        except OSError as e:
+            logger.warning(f"Could not save enrolled courses cache: {e}")
+
+    def get_enrolled_courses(self, force_refresh: bool = False):
+        """Get enrolled courses, using the 24h local cache unless force_refresh is True.
+
+        Sets enrolled_courses: {slug: enrollment_time}
         """
-        logger.info("Getting enrolled courses")
+        if not force_refresh:
+            cached = self.load_enrolled_courses_cache()
+            if cached is not None:
+                self.enrolled_courses = cached
+                return
+
+        logger.info("Getting enrolled courses from Udemy")
         next_page = "https://www.udemy.com/api-2.0/users/me/subscribed-courses/?ordering=-enroll_time&fields[course]=enrollment_time,url&page_size=100"
         courses = {}
         while next_page:
@@ -1086,6 +1169,7 @@ class Udemy:
             next_page = r["next"]
         self.enrolled_courses = courses
         logger.info(f"Enrolled courses: {len(courses)}")
+        self.save_enrolled_courses_cache()
 
     # Course filtering and exclusion logic
     def is_keyword_excluded(self) -> bool:
@@ -1327,6 +1411,11 @@ class Udemy:
                         self.free_checkout()
                         if self.course.status:
                             logger.success("Successfully Subscribed")
+                            if self.course.slug:
+                                self.enrolled_courses[self.course.slug] = (
+                                    self.get_now_to_utc()
+                                )
+                                self.save_enrolled_courses_cache()
                             self.successfully_enrolled_c += 1
                             self.save_course()
                         else:
@@ -1481,6 +1570,7 @@ class Udemy:
                     )
                     self.successfully_enrolled_c += 1
                     self.save_course()
+                self.save_enrolled_courses_cache()
                 logger.success(
                     f"Successfully Enrolled To {len(self.valid_courses)} Courses :)",
                     color="green",
