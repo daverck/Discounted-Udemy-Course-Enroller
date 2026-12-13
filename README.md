@@ -46,30 +46,33 @@ You can also paste any of the following formats directly:
 
 ## Running from Source
 
+Uses [Astral `uv`](https://docs.astral.sh/uv/) for dependency management:
+
 ```bash
-pip install -r requirements.txt
+uv sync
 
 # Run CLI
-python cli.py
+uv run python cli.py
 
 # Run CLI capped to N new enrollments (skips already-enrolled/excluded/expired)
-python cli.py --max-enroll 5
+uv run python cli.py --max-enroll 5
 
 # Force-refresh the 24h local enrolled-courses cache from Udemy
-python cli.py --refresh-enrolled
+uv run python cli.py --refresh-enrolled
 
 # Customize anti-ban delay between Udemy course checks (default: 1.5s +/-25% jitter, with automatic HTTP 429 Retry-After backoff)
-python cli.py --delay 2.0
+uv run python cli.py --delay 2.0
 
 # Run GUI
-python gui.py
+uv run python gui.py
 ```
 
 ### Tests & Linting
 
 ```bash
-python -m pytest -v
-ruff check .
+uv sync --group dev
+uv run pytest -v
+uv run ruff check .
 ```
 
 # Downloads

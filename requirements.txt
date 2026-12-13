@@ -1,8 +1,0 @@
-FreeSimpleGUI
-rookiepy
-curl_cffi
-beautifulsoup4
-requests
-rich
-loguru
-lxml

@@ -12,19 +12,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.11"
-          cache: "pip"
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
 
       - name: Install dependencies and PyInstaller
-        run: pip install -r requirements.txt pyinstaller -U
+        run: uv sync --frozen --group build --python 3.12
 
       - name: Build Executables
         run: |
           # Build GUI
-          pyinstaller -y -F -w -i "extra/DUCE-LOGO.ico" --clean --name "DUCE-GUI-windows" `
+          uv run --no-sync pyinstaller -y -F -w -i "extra/DUCE-LOGO.ico" --clean --name "DUCE-GUI-windows" `
           --collect-all curl_cffi `
           --add-data "default-duce-gui-settings.json;." `
           --add-data "README.md;." `
@@ -32,7 +34,7 @@ jobs:
           "gui.py"
 
           # Build CLI
-          pyinstaller -y -F -c -i "extra/DUCE-LOGO.ico" --clean --name "DUCE-CLI-windows" `
+          uv run --no-sync pyinstaller -y -F -c -i "extra/DUCE-LOGO.ico" --clean --name "DUCE-CLI-windows" `
           --collect-all curl_cffi `
           --add-data "default-duce-cli-settings.json;." `
           --add-data "README.md;." `
